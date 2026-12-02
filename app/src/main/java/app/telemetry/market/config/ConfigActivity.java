@@ -764,7 +764,6 @@ public class ConfigActivity extends AppCompatActivity {
                     Bitmap b = previewLogos.get(s);
                     if (b == null || b.isRecycled()) {
                         b = LogoCache.get(this, s, size, false);
-                        previewLogos.put(s, b);
                     }
                     logos.put(s, b);
                 }

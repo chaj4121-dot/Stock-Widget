@@ -30,8 +30,14 @@ public class LogoCacheTest {
     public void mapsCryptoEquitiesAndCommoditiesCorrectly() {
         assertEquals("https://cdn.jsdelivr.net/gh/spothq/cryptocurrency-icons@master/128/color/btc.png",
                 LogoCache.remoteIconUrl("BTC-USD", InstrumentCatalog.of("BTC-USD")));
-        assertTrue(LogoCache.remoteIconUrl("META", InstrumentCatalog.of("META"))
-                .endsWith("/META.png"));
+        assertEquals("https://financialmodelingprep.com/image-stock/META.png",
+                LogoCache.remoteIconUrl("META", InstrumentCatalog.of("META")));
+        assertEquals("https://financialmodelingprep.com/image-stock/NVDA.png",
+                LogoCache.remoteIconUrl("NVDA", InstrumentCatalog.of("NVDA")));
+        assertEquals("https://financialmodelingprep.com/image-stock/BRK-B.png",
+                LogoCache.remoteIconUrl("BRK-B", InstrumentCatalog.of("BRK-B")));
+        assertEquals("https://financialmodelingprep.com/image-stock/005930.KS.png",
+                LogoCache.remoteIconUrl("005930.KS", InstrumentCatalog.of("005930.KS")));
         assertNull(LogoCache.remoteIconUrl("HG=F", InstrumentCatalog.of("HG=F")));
         assertNull(LogoCache.remoteIconUrl("GC=F", InstrumentCatalog.of("GC=F")));
         assertNull(LogoCache.remoteIconUrl("CL=F", InstrumentCatalog.of("CL=F")));

@@ -51,7 +51,7 @@ import app.telemetry.market.quote.InstrumentCatalog;
  */
 public final class LogoCache {
     private static final long DISK_TTL_MS = 7L * 24 * 3600 * 1000L;
-    private static final long MISS_TTL_MS = 6L * 3600 * 1000L;
+    private static final long MISS_TTL_MS = 15L * 60 * 1000L;
     private static final int MAX_MEMORY_KB = 6 * 1024; // 6 MB
 
     private static final LruCache<String, Bitmap> MEM = new LruCache<String, Bitmap>(MAX_MEMORY_KB) {
@@ -98,27 +98,30 @@ public final class LogoCache {
         File file = new File(dir, safeFileName(canonical) + ".png");
 
         Bitmap raw = null;
-        if (file.exists() && System.currentTimeMillis() - file.lastModified() < DISK_TTL_MS) {
+        boolean diskExists = file.exists();
+        boolean diskFresh = diskExists && (System.currentTimeMillis() - file.lastModified() < DISK_TTL_MS);
+        if (diskFresh || (diskExists && !network)) {
             raw = BitmapFactory.decodeFile(file.getAbsolutePath());
         }
         if (raw == null && network && !isRecentlyMissed(canonical)) {
-            raw = download(remoteUrl, file);
-            if (raw == null) {
-                NEGATIVE_CACHE.put(canonical, System.currentTimeMillis());
-            }
+            raw = download(canonical, remoteUrl, file);
+        }
+        if (raw == null && diskExists) {
+            raw = BitmapFactory.decodeFile(file.getAbsolutePath());
         }
 
-        Bitmap out;
         if (raw != null) {
-            out = circle(raw, size);
+            Bitmap out = circle(raw, size);
             if (raw != out) raw.recycle();
-        } else if (inst.isIndicator()) {
-            out = renderLocalIndicator(ctx, inst, size);
-        } else {
-            out = letter(canonical, size);
+            MEM.put(cacheKey, out);
+            return out;
         }
-        MEM.put(cacheKey, out);
-        return out;
+
+        // Never cache fallback placeholders in MEM: otherwise Phase 1 (network=false)
+        // poisons MEM and prevents Phase 3 (network=true) from downloading real logos.
+        return inst.isIndicator()
+                ? renderLocalIndicator(ctx, inst, size)
+                : letter(canonical, size);
     }
 
     public static Map<String, Bitmap> prefetch(Context ctx, Collection<String> symbols, int sizePx, boolean network) {
@@ -179,8 +182,8 @@ public final class LogoCache {
             return "https://flagcdn.com/w160/" + cc + ".png";
         }
 
-        // US equities: company logo PNG
-        if (!inst.isIndicator() && !canonical.contains(".") && !canonical.contains("=") && !canonical.startsWith("^")) {
+        // Individual equities (US & global, e.g. NVDA, GOOGL, BRK-B, 005930.KS): company logo PNG
+        if (!inst.isIndicator() && !canonical.contains("=") && !canonical.startsWith("^")) {
             try {
                 return "https://financialmodelingprep.com/image-stock/"
                         + URLEncoder.encode(canonical, StandardCharsets.UTF_8.name()) + ".png";
@@ -208,10 +211,9 @@ public final class LogoCache {
             }
         }
 
-        // Korean equities & indices
-        if (s.endsWith(".KS") || s.endsWith(".KQ") || s.equals("^KS11") || s.equals("^KQ11")) return "kr";
-        // Japanese equities & indices
-        if (s.endsWith(".T") || s.equals("^N225")) return "jp";
+        // Regional indices
+        if (s.equals("^KS11") || s.equals("^KQ11")) return "kr";
+        if (s.equals("^N225")) return "jp";
         // US macro indices, DXY, Treasury yields, and US index futures
         if (s.equals("DX-Y.NYB") || s.equals("^GSPC") || s.equals("^IXIC") || s.equals("^DJI")
                 || s.equals("^SOX") || s.equals("ES=F") || s.equals("NQ=F")
@@ -339,21 +341,28 @@ public final class LogoCache {
         return sb.toString();
     }
 
-    private static Bitmap download(String urlStr, File dest) {
+    private static Bitmap download(String canonical, String urlStr, File dest) {
         HttpURLConnection conn = null;
         try {
             URL url = new URL(urlStr);
             conn = (HttpURLConnection) url.openConnection();
+            conn.setInstanceFollowRedirects(true);
             conn.setConnectTimeout(4500);
             conn.setReadTimeout(4500);
             conn.setRequestProperty("User-Agent", "MarketTelemetry/2.2");
-            if (conn.getResponseCode() != 200) return null;
+            int code = conn.getResponseCode();
+            if (code == 404 || code == 410) {
+                NEGATIVE_CACHE.put(canonical, System.currentTimeMillis());
+                return null;
+            }
+            if (code != 200) return null;
             try (InputStream in = conn.getInputStream()) {
                 Bitmap bmp = BitmapFactory.decodeStream(in);
                 if (bmp == null) return null;
                 try (FileOutputStream out = new FileOutputStream(dest)) {
                     bmp.compress(Bitmap.CompressFormat.PNG, 100, out);
                 }
+                NEGATIVE_CACHE.remove(canonical);
                 return bmp;
             }
         } catch (Exception e) {
