@@ -246,6 +246,23 @@ public class MainActivity extends AppCompatActivity {
             left.addView(subTv);
             row.addView(left, llp);
 
+            // Middle: mini intraday sparkline graph
+            if (q != null && q.spark != null && q.spark.length > 1) {
+                int sw = Math.round(62 * dp);
+                int sh = Math.round(28 * dp);
+                Bitmap spBmp = Bitmap.createBitmap(sw, sh, Bitmap.Config.ARGB_8888);
+                android.graphics.Canvas spCanvas = new android.graphics.Canvas(spBmp);
+                int spColor = getColor(q.changePct >= 0 ? R.color.up : R.color.coral);
+                app.telemetry.market.widget.SparklineDrawer.draw(
+                        spCanvas, q.spark, 2f * dp, 2f * dp, sw - 4f * dp, sh - 4f * dp,
+                        spColor, false, false);
+                ImageView sparkIv = new ImageView(this);
+                sparkIv.setImageBitmap(spBmp);
+                LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(sw, sh);
+                slp.rightMargin = Math.round(10 * dp);
+                row.addView(sparkIv, slp);
+            }
+
             // Right column: Price + Change %
             LinearLayout right = new LinearLayout(this);
             right.setOrientation(LinearLayout.VERTICAL);

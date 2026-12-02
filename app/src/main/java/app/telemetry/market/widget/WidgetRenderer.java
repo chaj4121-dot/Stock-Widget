@@ -189,12 +189,16 @@ public final class WidgetRenderer {
                     Paint mc = RenderStyle.textPaint(upv ? upC : downC, pctPxW, "medium", dark);
                     String pTxt = formatPrice(symbol, q, prefs.decimals);
                     float gapw = 8f * dp;
+                    boolean showInlineSpark = prefs.showSparklines && q != null && q.spark != null && q.spark.length > 1;
+                    float inlineSparkW = showInlineSpark ? Math.max(28f * dp, prcPx * 1.9f) : 0f;
                     float need = (logoSz > 0 && logoBmp != null ? logoSz + gapw : 0)
                             + mt.measureText(label) + gapw + mp.measureText(pTxt)
-                            + (showMove ? gapw + moveWidth(mc, upv, q.changePct, prefs.decimals) : 0);
+                            + (showMove ? gapw + moveWidth(mc, upv, q.changePct, prefs.decimals) : 0)
+                            + (showInlineSpark ? gapw + inlineSparkW : 0);
                     float f = need > colW2 * 0.92f ? (colW2 * 0.92f) / need : 1f;
                     drawWideCol(c, q, symbol, label, x + colW2 * 0.04f, yBase, colW2 * 0.92f, prefs, showMove,
-                            fg, upC, downC, dark, dp, symPx * f, prcPx * f, pctPxW * f, logoBmp, logoSz * f);
+                            fg, upC, downC, dark, dp, symPx * f, prcPx * f, pctPxW * f, logoBmp, logoSz * f,
+                            showInlineSpark ? inlineSparkW * f : 0f, Math.max(12f * dp, rowH * 0.48f) * f);
                 }
                 drawPinnedClock(c, prefs, edge, h, dp, dark);
                 return bmp;
@@ -392,7 +396,7 @@ public final class WidgetRenderer {
 
         float cursor = y + Math.max(logoSize, symbolPx) + 3f * dp;
         if (spark && q != null && q.spark != null && q.spark.length > 1) {
-            drawSpark(c, q.spark, bx, cursor, Math.min(w, Math.max(block, w * 0.75f)), sparkH, tone);
+            SparklineDrawer.draw(c, q.spark, bx, cursor, Math.min(w, Math.max(block, w * 0.75f)), sparkH, tone, dark, prefs.textHalo);
             cursor += sparkH + 2f * dp;
         }
         TextInk.draw(c, priceTxt, bx, cursor + pricePx, price);
@@ -404,7 +408,8 @@ public final class WidgetRenderer {
     private static void drawWideCol(
             Canvas c, Quote q, String symbol, String label, float x, float yBase, float w,
             WidgetPrefs prefs, boolean showMove, int fg, int upC, int downC, boolean dark, float dp,
-            float symPx, float prcPx, float pctPx, Bitmap logo, float logoSize) {
+            float symPx, float prcPx, float pctPx, Bitmap logo, float logoSize,
+            float sparkW, float sparkH) {
         boolean up = q != null && q.changePct >= 0;
         Paint t = RenderStyle.textPaint(fg, symPx, "medium", dark);
         Paint price = RenderStyle.textPaint(fg, prcPx, prefs.fontWeight, dark);
@@ -412,14 +417,16 @@ public final class WidgetRenderer {
         String priceTxt = formatPrice(symbol, q, prefs.decimals);
         float gap = 8f * dp;
         float logoW = (logo != null && !logo.isRecycled() && prefs.showLogos) ? logoSize : 0;
+        boolean hasSpark = sparkW > 0f && q != null && q.spark != null && q.spark.length > 1;
         float block = logoW + (logoW > 0 ? gap : 0) + t.measureText(label) + gap
                 + price.measureText(priceTxt)
-                + (showMove ? gap + moveWidth(ch, up, q.changePct, prefs.decimals) : 0);
+                + (showMove ? gap + moveWidth(ch, up, q.changePct, prefs.decimals) : 0)
+                + (hasSpark ? gap + sparkW : 0);
         float cx = x;
         if ("center".equals(prefs.alignH)) cx = x + Math.max(0, (w - block) / 2f);
         else if ("right".equals(prefs.alignH)) cx = x + Math.max(0, w - block);
         if (logoW > 0) {
-            c.drawBitmap(logo, null, new RectF(cx, yBase - logoSize * 0.82f, cx + logoSize, yBase - logoSize * 0.82f + logoSize),
+            c.drawBitmap(logo, null, new RectF(cx, yBase - logoSize * 0.84f, cx + logoSize, yBase - logoSize * 0.84f + logoSize),
                     new Paint(Paint.FILTER_BITMAP_FLAG));
             cx += logoSize + gap;
         }
@@ -428,7 +435,14 @@ public final class WidgetRenderer {
         TextInk.draw(c, priceTxt, cx, yBase, price);
         cx += price.measureText(priceTxt);
         if (showMove) {
-            drawMove(c, cx + gap, yBase, ch, up, q.changePct, prefs.decimals);
+            cx += gap;
+            drawMove(c, cx, yBase, ch, up, q.changePct, prefs.decimals);
+            cx += moveWidth(ch, up, q.changePct, prefs.decimals);
+        }
+        if (hasSpark) {
+            cx += gap;
+            SparklineDrawer.draw(c, q.spark, cx, yBase - sparkH * 0.84f, sparkW, sparkH,
+                    up ? upC : downC, dark, prefs.textHalo);
         }
     }
 
@@ -444,7 +458,10 @@ public final class WidgetRenderer {
         Paint chUp = RenderStyle.textPaint(upC, pctSize, "medium", dark);
         Paint chDown = RenderStyle.textPaint(downC, pctSize, "medium", dark);
 
-        float logoS = prefs.showLogos ? symbolPx * 1.2f : 0;
+        float logoS = prefs.showLogos ? symbolPx * 1.28f : 0;
+        boolean wantSpark = prefs.showSparklines;
+        float sparkW = wantSpark ? Math.max(36f * dp, pricePx * 2.25f) : 0f;
+        float sparkH = wantSpark ? Math.max(logoS * 0.88f, pricePx * 1.02f) : 0f;
         float segPad = 26f * dp;
         float logoPad = 6f * dp;
 
@@ -454,12 +471,14 @@ public final class WidgetRenderer {
             String label = InstrumentCatalog.displayLabel(symbol);
             Quote q = RenderStyle.quoteOf(quotes, symbol, i);
             boolean showMove = QuoteFetcher.isMoveVisible(q, symbol, prefs.hideMoveWhenClosed);
+            boolean hasSpark = wantSpark && q != null && q.spark != null && q.spark.length > 1;
             boolean up = q != null && q.changePct >= 0;
             String priceTxt = formatPrice(symbol, q, prefs.decimals);
-            float w = sym.measureText(label) + 8f * dp + prc.measureText(priceTxt) + segPad;
+            float w = sym.measureText(label) + 7f * dp + prc.measureText(priceTxt) + segPad;
             if (showMove) {
-                w += 8f * dp + moveWidth(up ? chUp : chDown, up, q.changePct, prefs.decimals);
+                w += 7f * dp + moveWidth(up ? chUp : chDown, up, q.changePct, prefs.decimals);
             }
+            if (hasSpark) w += 8f * dp + sparkW;
             if (logoS > 0) w += logoS + logoPad;
             stripW += w;
         }
@@ -476,24 +495,31 @@ public final class WidgetRenderer {
                 String label = InstrumentCatalog.displayLabel(symbol);
                 Quote q = RenderStyle.quoteOf(quotes, symbol, i);
                 boolean showMove = QuoteFetcher.isMoveVisible(q, symbol, prefs.hideMoveWhenClosed);
+                boolean hasSpark = wantSpark && q != null && q.spark != null && q.spark.length > 1;
                 boolean up = q != null && q.changePct >= 0;
                 String priceTxt = formatPrice(symbol, q, prefs.decimals);
                 Paint ch = up ? chUp : chDown;
                 Bitmap lg = logos == null ? null : logos.get(symbol);
                 if (logoS > 0) {
                     if (lg != null && !lg.isRecycled()) {
-                        c.drawBitmap(lg, null, new RectF(cx, baseline - logoS * 0.8f, cx + logoS, baseline - logoS * 0.8f + logoS), bp);
+                        c.drawBitmap(lg, null, new RectF(cx, baseline - logoS * 0.84f, cx + logoS, baseline - logoS * 0.84f + logoS), bp);
                     }
                     cx += logoS + logoPad;
                 }
                 TextInk.draw(c, label, cx, baseline, sym);
-                cx += sym.measureText(label) + 8f * dp;
+                cx += sym.measureText(label) + 7f * dp;
                 TextInk.draw(c, priceTxt, cx, baseline, prc);
                 cx += prc.measureText(priceTxt);
                 if (showMove) {
-                    cx += 8f * dp;
+                    cx += 7f * dp;
                     drawMove(c, cx, baseline, ch, up, q.changePct, prefs.decimals);
                     cx += moveWidth(ch, up, q.changePct, prefs.decimals);
+                }
+                if (hasSpark) {
+                    cx += 8f * dp;
+                    SparklineDrawer.draw(c, q.spark, cx, baseline - sparkH * 0.86f, sparkW, sparkH,
+                            up ? upC : downC, dark, prefs.textHalo);
+                    cx += sparkW;
                 }
                 cx += segPad;
             }
@@ -604,29 +630,5 @@ public final class WidgetRenderer {
         Paint mini = new Paint(paint);
         mini.setTextSize(paint.getTextSize() * 0.58f);
         return mini;
-    }
-
-    private static void drawSpark(Canvas c, float[] values, float x, float y, float w, float h, int color) {
-        float min = values[0], max = values[0];
-        for (float v : values) {
-            if (v < min) min = v;
-            if (v > max) max = v;
-        }
-        float span = max - min;
-        if (span == 0) span = 1;
-        Path path = new Path();
-        for (int i = 0; i < values.length; i++) {
-            float px = x + (w * i / Math.max(1, values.length - 1));
-            float py = y + h - ((values[i] - min) / span) * (h - 4) - 2;
-            if (i == 0) path.moveTo(px, py);
-            else path.lineTo(px, py);
-        }
-        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-        p.setStyle(Paint.Style.STROKE);
-        p.setStrokeWidth(Math.max(2.2f, h * 0.09f));
-        p.setColor(color);
-        p.setStrokeJoin(Paint.Join.ROUND);
-        p.setStrokeCap(Paint.Cap.ROUND);
-        c.drawPath(path, p);
     }
 }

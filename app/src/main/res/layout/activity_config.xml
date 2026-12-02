@@ -564,7 +564,7 @@
                     android:id="@+id/sparklines"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="스파크라인 (표준·두껍게)"
+                    android:text="미니 그래프 (스파크라인 · 티커 흐름 포함)"
                     android:textColor="@color/paper" />
 
                 <CheckBox

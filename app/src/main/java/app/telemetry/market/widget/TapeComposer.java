@@ -14,13 +14,14 @@ import app.telemetry.market.quote.QuoteFetcher;
 
 /**
  * One wide bitmap of the chyron, drawn twice so a -50% slide loops cleanly.
- * Logos are pixels in that bitmap. A TextView cannot carry them into the launcher.
+ * Logos and inline intraday sparklines are drawn directly onto the bitmap so
+ * they scroll smoothly inside the launcher.
  * Guards bitmap dimensions and byte footprint to avoid RemoteViews Binder IPC crashes.
  */
 public final class TapeComposer {
     public static final float BASE_DP_PER_SEC = 160f;
     private static final int MAX_BITMAP_WIDTH_PX = 4096;
-    private static final long MAX_BITMAP_BYTES = 2_200_000L; // ~2.1 MB safety ceiling for RemoteViews
+    private static final long MAX_BITMAP_BYTES = 2_400_000L; // ~2.3 MB safety ceiling for RemoteViews
 
     public static final int[] DURATIONS_MS = {
             700, 1000, 1400, 2000, 2800, 4000, 5600, 8000, 11000, 16000,
@@ -42,7 +43,7 @@ public final class TapeComposer {
         float tickerS = RenderStyle.clamp(prefs.tickerScale <= 0 ? 1.25f : prefs.tickerScale, 0.5f, 2.5f);
         boolean compact = halfBar || "compact".equals(prefs.size);
         float symbolPx = (compact ? 13.5f : 15f) * dp * tickerS;
-        return Math.max(32, Math.round(symbolPx * 1.2f));
+        return Math.max(36, Math.round(symbolPx * 1.28f));
     }
 
     public static int layoutRes(int durationMs) {
@@ -84,7 +85,10 @@ public final class TapeComposer {
             int upC = RenderStyle.up(dark);
             int downC = RenderStyle.down(dark);
             boolean wantLogo = prefs.showLogos;
-            float logoS = wantLogo ? symbolPx * 1.2f : 0f;
+            float logoS = wantLogo ? symbolPx * 1.28f : 0f;
+            boolean wantSpark = prefs.showSparklines;
+            float sparkW = wantSpark ? Math.max(36f * dp, pricePx * 2.25f) : 0f;
+            float sparkH = wantSpark ? Math.max(logoS * 0.88f, pricePx * 1.02f) : 0f;
 
             Paint symPaint = RenderStyle.textPaint(fg, symbolPx, "medium", dark);
             Paint prcPaint = RenderStyle.textPaint(fg, pricePx, prefs.fontWeight, dark);
@@ -98,7 +102,9 @@ public final class TapeComposer {
                 String sym = tickers[i];
                 Quote q = RenderStyle.quoteOf(quotes, sym, i);
                 boolean showMove = QuoteFetcher.isMoveVisible(q, sym, prefs.hideMoveWhenClosed);
-                unitW += segmentWidth(sym, q, symPaint, prcPaint, chUpPaint, chDownPaint, dp, logoS, showMove, prefs.decimals);
+                boolean hasSpark = wantSpark && q != null && q.spark != null && q.spark.length > 1;
+                unitW += segmentWidth(sym, q, symPaint, prcPaint, chUpPaint, chDownPaint,
+                        dp, logoS, showMove, hasSpark ? sparkW : 0f, prefs.decimals);
             }
             if (unitW < 8f) unitW = 8f;
 
@@ -108,9 +114,9 @@ public final class TapeComposer {
             int logicalPeriodPx = Math.max(1, Math.round(unitW * reps));
             int logicalFull = logicalPeriodPx * 2;
 
-            float row = Math.max(logoS, Math.max(symbolPx, pricePx));
-            int logicalHeight = Math.max(1, Math.round(row + 9f * dp));
-            float baseline = logicalHeight - Math.max(3f * dp, pricePx * 0.28f);
+            float row = Math.max(Math.max(logoS, sparkH), Math.max(symbolPx, pricePx));
+            int logicalHeight = Math.max(1, Math.round(row + 10f * dp));
+            float baseline = logicalHeight - Math.max(3.5f * dp, pricePx * 0.28f);
 
             // Guard bitmap memory & texture width for RemoteViews Binder limits.
             float bmpScale = 1f;
@@ -139,9 +145,12 @@ public final class TapeComposer {
                         String symbol = tickers[i] == null ? "—" : tickers[i];
                         Quote q = RenderStyle.quoteOf(quotes, symbol, i);
                         boolean showMove = QuoteFetcher.isMoveVisible(q, symbol, prefs.hideMoveWhenClosed);
+                        boolean hasSpark = wantSpark && q != null && q.spark != null && q.spark.length > 1;
                         x = drawSegment(canvas, x, symbol, q, logos,
                                 symPaint, prcPaint, chUpPaint, chDownPaint, bmpPaint,
-                                dp, logoS, baseline, showMove, prefs.decimals);
+                                upC, downC, dark, prefs.textHalo,
+                                dp, logoS, baseline, showMove,
+                                hasSpark ? sparkW : 0f, sparkH, prefs.decimals);
                     }
                 }
             }
@@ -162,13 +171,16 @@ public final class TapeComposer {
 
     private static float segmentWidth(
             String symbol, Quote q, Paint symPaint, Paint prcPaint, Paint chUp, Paint chDown,
-            float dp, float logoS, boolean showMove, int decimals) {
+            float dp, float logoS, boolean showMove, float sparkW, int decimals) {
         String label = InstrumentCatalog.displayLabel(symbol);
         String priceTxt = WidgetRenderer.formatPrice(symbol, q, decimals);
-        float w = symPaint.measureText(label) + 8f * dp + prcPaint.measureText(priceTxt);
+        float w = symPaint.measureText(label) + 7f * dp + prcPaint.measureText(priceTxt);
         if (showMove && q != null && q.isValid()) {
             boolean up = q.changePct >= 0;
-            w += 8f * dp + WidgetRenderer.moveWidth(up ? chUp : chDown, up, q.changePct, decimals);
+            w += 7f * dp + WidgetRenderer.moveWidth(up ? chUp : chDown, up, q.changePct, decimals);
+        }
+        if (sparkW > 0f) {
+            w += 8f * dp + sparkW;
         }
         w += 26f * dp;
         if (logoS > 0f) w += logoS + 6f * dp;
@@ -178,26 +190,36 @@ public final class TapeComposer {
     private static float drawSegment(
             Canvas c, float x, String symbol, Quote q, Map<String, Bitmap> logos,
             Paint symPaint, Paint prcPaint, Paint chUp, Paint chDown, Paint bmpPaint,
-            float dp, float logoS, float baseline, boolean showMove, int decimals) {
+            int upC, int downC, boolean dark, boolean halo,
+            float dp, float logoS, float baseline, boolean showMove,
+            float sparkW, float sparkH, int decimals) {
         if (logoS > 0f) {
             Bitmap lg = logos == null ? null : logos.get(symbol);
             if (lg != null && !lg.isRecycled()) {
-                c.drawBitmap(lg, null, new RectF(x, baseline - logoS * 0.82f, x + logoS, baseline - logoS * 0.82f + logoS), bmpPaint);
+                c.drawBitmap(lg, null,
+                        new RectF(x, baseline - logoS * 0.84f, x + logoS, baseline - logoS * 0.84f + logoS),
+                        bmpPaint);
             }
             x += logoS + 6f * dp;
         }
         String label = InstrumentCatalog.displayLabel(symbol);
         TextInk.draw(c, label, x, baseline, symPaint);
-        x += symPaint.measureText(label) + 8f * dp;
+        x += symPaint.measureText(label) + 7f * dp;
         String priceTxt = WidgetRenderer.formatPrice(symbol, q, decimals);
         TextInk.draw(c, priceTxt, x, baseline, prcPaint);
         x += prcPaint.measureText(priceTxt);
+        boolean up = q != null && q.changePct >= 0;
         if (showMove && q != null && q.isValid()) {
-            boolean up = q.changePct >= 0;
             Paint ch = up ? chUp : chDown;
-            x += 8f * dp;
+            x += 7f * dp;
             WidgetRenderer.drawMove(c, x, baseline, ch, up, q.changePct, decimals);
             x += WidgetRenderer.moveWidth(ch, up, q.changePct, decimals);
+        }
+        if (sparkW > 0f && q != null && q.spark != null && q.spark.length > 1) {
+            x += 8f * dp;
+            float sparkTop = baseline - sparkH * 0.86f;
+            SparklineDrawer.draw(c, q.spark, x, sparkTop, sparkW, sparkH, up ? upC : downC, dark, halo);
+            x += sparkW;
         }
         return x + 26f * dp;
     }

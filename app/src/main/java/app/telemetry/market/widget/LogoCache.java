@@ -81,10 +81,10 @@ public final class LogoCache {
 
         Instrument inst = InstrumentCatalog.of(canonical);
 
-        // Commodities, FX, Yields, Indices, Crypto, and non-US equities get crisp bespoke badges immediately
-        // without wasting HTTP round-trips against a US-equity logo host.
+        // Commodities, FX, Yields, Indices, Crypto, and non-US equities get bespoke vector pictograms
+        // immediately without wasting HTTP round-trips against a US-equity logo host.
         if (inst.isIndicator() || canonical.contains(".") || canonical.contains("=") || canonical.startsWith("^")) {
-            Bitmap badge = indicatorBadge(inst, size);
+            Bitmap badge = IndicatorIconRenderer.render(inst, size);
             MEM.put(cacheKey, badge);
             return badge;
         }
@@ -211,49 +211,6 @@ public final class LogoCache {
         p.setShader(shader);
         c.drawCircle(size / 2f, size / 2f, size / 2f - 1f, p);
         drawRing(c, size, Color.argb(42, 255, 255, 255));
-        return out;
-    }
-
-    /**
-     * Draws a crisp circular metallic/tinted badge for commodities, FX, yields, indices, and crypto.
-     */
-    private static Bitmap indicatorBadge(Instrument inst, int size) {
-        Bitmap out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
-        Canvas c = new Canvas(out);
-        float r = size / 2f;
-        int base = inst.badgeColor;
-        int topColor = lighten(base, 0.22f);
-        int bottomColor = darken(base, 0.20f);
-
-        Paint bg = new Paint(Paint.ANTI_ALIAS_FLAG);
-        bg.setShader(new LinearGradient(0, 0, size, size, topColor, bottomColor, Shader.TileMode.CLAMP));
-        c.drawCircle(r, r, r - 1f, bg);
-
-        // Subtle upper gloss sheen
-        Paint gloss = new Paint(Paint.ANTI_ALIAS_FLAG);
-        gloss.setShader(new LinearGradient(
-                0, 0, 0, r * 1.15f,
-                Color.argb(64, 255, 255, 255),
-                Color.argb(0, 255, 255, 255),
-                Shader.TileMode.CLAMP));
-        c.drawCircle(r, r, r - 1.5f, gloss);
-
-        drawRing(c, size, Color.argb(90, 255, 255, 255));
-
-        String glyph = (inst.badgeGlyph == null || inst.badgeGlyph.isEmpty())
-                ? inst.displayLabel.substring(0, 1)
-                : inst.badgeGlyph;
-        Paint t = new Paint(Paint.ANTI_ALIAS_FLAG);
-        t.setColor(Color.WHITE);
-        t.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        t.setTextAlign(Paint.Align.CENTER);
-        float ratio = glyph.length() == 1 ? 0.50f : glyph.length() == 2 ? 0.40f : 0.31f;
-        t.setTextSize(size * ratio);
-        t.setShadowLayer(1.5f, 0f, 1f, Color.argb(90, 0, 0, 0));
-
-        Paint.FontMetrics fm = t.getFontMetrics();
-        float cy = r - (fm.ascent + fm.descent) / 2f;
-        c.drawText(glyph, r, cy, t);
         return out;
     }
 
