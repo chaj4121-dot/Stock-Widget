@@ -36,11 +36,13 @@ public final class MarqueeScheduler {
     }
 
     public static boolean anyActive(Context ctx) {
+        if (Build.VERSION.SDK_INT >= 31) return false;
         AppWidgetManager mgr = AppWidgetManager.getInstance(ctx);
         Class<?>[] providers = {TelemetryWidgetProvider.class, SlimWidgetProvider.class, Wide4WidgetProvider.class};
         for (Class<?> cls : providers) {
             for (int id : mgr.getAppWidgetIds(new ComponentName(ctx, cls))) {
-                if (WidgetPrefs.load(ctx, id).tickers.length > 4) return true;
+                WidgetPrefs prefs = WidgetPrefs.load(ctx, id);
+                if (!prefs.isStandby() && prefs.activeTickers().length > 4) return true;
             }
         }
         return false;
@@ -85,7 +87,7 @@ public final class MarqueeScheduler {
             for (Class<?> cls : providers) {
                 for (int id : mgr.getAppWidgetIds(new ComponentName(context, cls))) {
                     WidgetPrefs prefs = WidgetPrefs.load(context, id);
-                    if (prefs.tickers.length <= 4) continue;
+                    if (prefs.isStandby() || prefs.activeTickers().length <= 4) continue;
                     active = true;
                     long now = SystemClock.elapsedRealtime();
                     long start = WidgetPrefs.marqueeStart(context, id);

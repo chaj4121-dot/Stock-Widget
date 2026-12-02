@@ -7,24 +7,140 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 
+/**
+ * Persistent + in-memory quote cache keyed by canonical symbol.
+ * Saving quotes for one widget or group merges into the cache instead of wiping
+ * cached quotes belonging to other groups or widgets.
+ */
 public final class QuoteCache {
+    private static final int MAX_ENTRIES = 64;
+    private static final long MAX_AGE_MS = 7L * 24 * 3600 * 1000L;
+
+    private static final Object LOCK = new Object();
+    private static Map<String, Quote> memoryCache;
+
     private QuoteCache() {}
 
     private static SharedPreferences prefs(Context ctx) {
-        return ctx.getSharedPreferences("telemetry_quotes", Context.MODE_PRIVATE);
+        return ctx.getApplicationContext().getSharedPreferences("telemetry_quotes", Context.MODE_PRIVATE);
     }
 
     public static void save(Context ctx, List<Quote> quotes) {
-        if (quotes == null || quotes.isEmpty()) return;
-        boolean any = false;
-        for (Quote q : quotes) if (q.price > 0) any = true;
-        if (!any) return;
+        if (ctx == null || quotes == null || quotes.isEmpty()) return;
+        synchronized (LOCK) {
+            Map<String, Quote> store = new LinkedHashMap<>(loadMapLocked(ctx));
+            long now = System.currentTimeMillis();
+            boolean changed = false;
+            for (Quote q : quotes) {
+                if (q == null || !q.isValid()) continue;
+                String key = canonicalKey(q.symbol);
+                if (key.isEmpty()) continue;
+                store.put(key, q);
+                changed = true;
+            }
+            if (!changed) return;
+
+            // Prune very old entries and enforce bounded size.
+            List<Map.Entry<String, Quote>> entries = new ArrayList<>(store.entrySet());
+            entries.removeIf(e -> e.getValue().updatedAtMs > 0 && now - e.getValue().updatedAtMs > MAX_AGE_MS);
+            if (entries.size() > MAX_ENTRIES) {
+                entries.sort((a, b) -> Long.compare(b.getValue().updatedAtMs, a.getValue().updatedAtMs));
+                entries = entries.subList(0, MAX_ENTRIES);
+            }
+            Map<String, Quote> trimmed = new LinkedHashMap<>();
+            for (Map.Entry<String, Quote> e : entries) trimmed.put(e.getKey(), e.getValue());
+            memoryCache = trimmed;
+            persistLocked(ctx, trimmed);
+        }
+    }
+
+    public static List<Quote> load(Context ctx) {
+        if (ctx == null) return new ArrayList<>();
+        synchronized (LOCK) {
+            return new ArrayList<>(loadMapLocked(ctx).values());
+        }
+    }
+
+    public static List<Quote> merge(String[] tickers, List<Quote> fresh, List<Quote> cached) {
+        List<Quote> out = new ArrayList<>();
+        if (tickers == null) return out;
+        Map<String, Quote> freshMap = indexBySymbol(fresh);
+        Map<String, Quote> cachedMap = indexBySymbol(cached);
+        for (String raw : tickers) {
+            if (raw == null || raw.trim().isEmpty()) continue;
+            String symbol = canonicalKey(raw);
+            if (symbol.isEmpty()) continue;
+            Quote hit = freshMap.get(symbol);
+            if (hit == null || !hit.isValid()) hit = cachedMap.get(symbol);
+            if (hit != null && hit.isValid()) out.add(hit);
+            else out.add(new Quote(symbol, InstrumentCatalog.friendlyName(symbol), 0, 0, new float[0], "CLOSED"));
+        }
+        return out;
+    }
+
+    private static Map<String, Quote> indexBySymbol(List<Quote> list) {
+        Map<String, Quote> map = new LinkedHashMap<>();
+        if (list == null) return map;
+        for (Quote q : list) {
+            if (q == null || q.symbol == null) continue;
+            map.put(canonicalKey(q.symbol), q);
+        }
+        return map;
+    }
+
+    private static String canonicalKey(String raw) {
+        String resolved = InstrumentCatalog.resolveSymbol(raw);
+        if (resolved != null) return resolved;
+        return raw == null ? "" : raw.trim().toUpperCase(Locale.US);
+    }
+
+    private static Map<String, Quote> loadMapLocked(Context ctx) {
+        if (memoryCache != null) return memoryCache;
+        Map<String, Quote> out = new LinkedHashMap<>();
+        String raw = prefs(ctx).getString("last", null);
+        if (raw != null) {
+            try {
+                JSONArray arr = new JSONArray(raw);
+                for (int i = 0; i < arr.length(); i++) {
+                    JSONObject o = arr.optJSONObject(i);
+                    if (o == null) continue;
+                    JSONArray spark = o.optJSONArray("spark");
+                    float[] s = new float[spark == null ? 0 : spark.length()];
+                    for (int j = 0; j < s.length; j++) s[j] = (float) spark.optDouble(j, 0);
+                    String sym = canonicalKey(o.optString("symbol"));
+                    if (sym.isEmpty()) continue;
+                    Quote q = new Quote(
+                            sym,
+                            o.optString("name", sym),
+                            o.optDouble("price", 0),
+                            o.optDouble("changePct", 0),
+                            s,
+                            o.optString("session", "REGULAR"),
+                            o.optDouble("weekHigh", 0),
+                            o.optDouble("weekLow", 0),
+                            o.optString("currency", ""),
+                            o.optString("instrumentType", ""),
+                            o.optLong("updatedAtMs", 0L)
+                    );
+                    if (q.isValid()) out.put(sym, q);
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        memoryCache = out;
+        return out;
+    }
+
+    private static void persistLocked(Context ctx, Map<String, Quote> store) {
         try {
             JSONArray arr = new JSONArray();
-            for (Quote q : quotes) {
-                if (q.price <= 0) continue;
+            for (Quote q : store.values()) {
+                if (!q.isValid()) continue;
                 JSONObject o = new JSONObject();
                 o.put("symbol", q.symbol);
                 o.put("name", q.name);
@@ -38,58 +154,13 @@ public final class QuoteCache {
                 o.put("spark", spark);
                 o.put("weekHigh", q.weekHigh);
                 o.put("weekLow", q.weekLow);
+                o.put("currency", q.currency);
+                o.put("instrumentType", q.instrumentType);
+                o.put("updatedAtMs", q.updatedAtMs);
                 arr.put(o);
             }
             prefs(ctx).edit().putString("last", arr.toString()).apply();
         } catch (Exception ignored) {
         }
-    }
-
-    public static List<Quote> load(Context ctx) {
-        List<Quote> out = new ArrayList<>();
-        String raw = prefs(ctx).getString("last", null);
-        if (raw == null) return out;
-        try {
-            JSONArray arr = new JSONArray(raw);
-            for (int i = 0; i < arr.length(); i++) {
-                JSONObject o = arr.getJSONObject(i);
-                JSONArray spark = o.optJSONArray("spark");
-                float[] s = new float[spark == null ? 0 : spark.length()];
-                for (int j = 0; j < s.length; j++) s[j] = (float) spark.optDouble(j);
-                out.add(new Quote(
-                        o.optString("symbol"),
-                        o.optString("name"),
-                        o.optDouble("price"),
-                        o.optDouble("changePct"),
-                        s,
-                        o.optString("session", "REGULAR"),
-                        o.optDouble("weekHigh", 0),
-                        o.optDouble("weekLow", 0)
-                ));
-            }
-        } catch (Exception ignored) {
-        }
-        return out;
-    }
-
-    public static List<Quote> merge(String[] tickers, List<Quote> fresh, List<Quote> cached) {
-        List<Quote> out = new ArrayList<>();
-        for (String raw : tickers) {
-            if (raw == null || raw.trim().isEmpty()) continue;
-            String symbol = raw.trim().toUpperCase();
-            Quote hit = find(fresh, symbol);
-            if (hit == null || hit.price <= 0) hit = find(cached, symbol);
-            if (hit != null && hit.price > 0) out.add(hit);
-            else out.add(new Quote(symbol, symbol, 0, 0, new float[0], "CLOSED"));
-        }
-        return out;
-    }
-
-    private static Quote find(List<Quote> list, String symbol) {
-        if (list == null) return null;
-        for (Quote q : list) {
-            if (q.symbol.equalsIgnoreCase(symbol)) return q;
-        }
-        return null;
     }
 }

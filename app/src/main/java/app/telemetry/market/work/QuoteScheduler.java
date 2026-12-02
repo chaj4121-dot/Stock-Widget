@@ -14,7 +14,8 @@ import app.telemetry.market.widget.WidgetPrefs;
 
 /**
  * Quote refresh shorter than 15 minutes cannot use WorkManager.
- * An exact alarm carries the interval the user picked.
+ * An exact alarm carries the interval the user picked, and automatically pauses
+ * when all widgets are in Standby (관망 / 미사용) mode to save battery and data.
  */
 public final class QuoteScheduler {
     public static final String ACTION = "app.telemetry.market.QUOTE_REFRESH";
@@ -27,7 +28,16 @@ public final class QuoteScheduler {
             WorkManager.getInstance(app).cancelUniqueWork("telemetry-quotes");
         } catch (Throwable ignored) {
         }
+        if (!WidgetPrefs.anyWidgetActive(app)) {
+            cancel(app);
+            return;
+        }
         schedule(app);
+    }
+
+    public static void cancel(Context context) {
+        AlarmManager am = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
+        if (am != null) am.cancel(pending(context));
     }
 
     public static void schedule(Context context) {
@@ -53,15 +63,18 @@ public final class QuoteScheduler {
     public static class RefreshReceiver extends BroadcastReceiver {
         @Override
         public void onReceive(Context context, Intent intent) {
+            final Context app = context.getApplicationContext();
             PendingResult pending = goAsync();
             new Thread(() -> {
                 try {
-                    TelemetryWidgetProvider.updateAll(context);
+                    if (WidgetPrefs.anyWidgetActive(app)) {
+                        TelemetryWidgetProvider.refreshAllSync(app);
+                    }
                 } finally {
-                    schedule(context);
-                    pending.finish();
+                    ensure(app);
+                    if (pending != null) pending.finish();
                 }
-            }).start();
+            }, "quote-refresh-receiver").start();
         }
     }
 }

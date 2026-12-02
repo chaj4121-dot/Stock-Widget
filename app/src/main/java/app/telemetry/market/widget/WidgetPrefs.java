@@ -1,13 +1,40 @@
 package app.telemetry.market.widget;
 
+import android.appwidget.AppWidgetManager;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.SharedPreferences;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.util.Arrays;
+
+import app.telemetry.market.quote.InstrumentCatalog;
+
 public final class WidgetPrefs {
-    public String[] tickers = new String[]{"GOOGL", "META", "AMZN", "UNH"};
+    public static final int GROUP_STANDBY = 0;
+    public static final int GROUP_1 = 1;
+    public static final int GROUP_2 = 2;
+    public static final int GROUP_3 = 3;
+    public static final int GROUP_COUNT = 3;
+
+    public static final String[] DEFAULT_GROUP_1 = {"GOOGL", "META", "AMZN", "UNH"};
+    public static final String[] DEFAULT_GROUP_2 = {"HG=F", "GC=F", "CL=F", "^TNX"};
+    public static final String[] DEFAULT_GROUP_3 = {"^GSPC", "^IXIC", "^VIX", "KRW=X"};
+    public static final String[] DEFAULT_GROUP_NAMES = {"개별주", "원자재·지표", "지수·환율"};
+
+    public int activeGroup = GROUP_1;
+    public String[][] groupTickers = new String[][]{
+            DEFAULT_GROUP_1.clone(),
+            DEFAULT_GROUP_2.clone(),
+            DEFAULT_GROUP_3.clone()
+    };
+    public String[] groupNames = DEFAULT_GROUP_NAMES.clone();
+
+    /** Always kept in sync with {@link #activeTickers()}. */
+    public String[] tickers = DEFAULT_GROUP_1.clone();
+
     public String opacityMode = "translucent";
     public float customOpacity = 0.30f;
     public String theme = "market";
@@ -36,21 +63,111 @@ public final class WidgetPrefs {
     public String alignV = "center";
 
     private static SharedPreferences prefs(Context ctx) {
-        return ctx.getSharedPreferences("telemetry_widget", Context.MODE_PRIVATE);
+        return ctx.getApplicationContext().getSharedPreferences("telemetry_widget", Context.MODE_PRIVATE);
+    }
+
+    public boolean isStandby() {
+        return activeGroup == GROUP_STANDBY;
+    }
+
+    public String[] activeTickers() {
+        if (activeGroup < GROUP_1 || activeGroup > GROUP_COUNT) return new String[0];
+        String[] list = groupTickers[activeGroup - 1];
+        return list == null ? new String[0] : list;
+    }
+
+    public String[] tickersOfGroup(int group) {
+        if (group < GROUP_1 || group > GROUP_COUNT) return new String[0];
+        String[] list = groupTickers[group - 1];
+        return list == null ? defaultTickersOf(group) : list;
+    }
+
+    public void setGroupTickers(int group, String[] list) {
+        if (group < GROUP_1 || group > GROUP_COUNT) return;
+        groupTickers[group - 1] = list == null ? new String[0] : list.clone();
+        syncActiveTickers();
+    }
+
+    public String groupName(int group) {
+        if (group == GROUP_STANDBY) return "미사용";
+        if (group < GROUP_1 || group > GROUP_COUNT) return "";
+        String n = groupNames[group - 1];
+        if (n == null || n.trim().isEmpty()) return DEFAULT_GROUP_NAMES[group - 1];
+        return n.trim();
+    }
+
+    public void setGroupName(int group, String name) {
+        if (group < GROUP_1 || group > GROUP_COUNT) return;
+        String clean = name == null ? "" : name.trim();
+        groupNames[group - 1] = clean.isEmpty() ? DEFAULT_GROUP_NAMES[group - 1] : clean;
+    }
+
+    public String groupTabLabel(int group) {
+        if (group == GROUP_STANDBY) return "미사용";
+        return "그룹 " + group;
+    }
+
+    public String groupBadgeLabel() {
+        if (isStandby()) return "관망 중";
+        return "G" + activeGroup + " · " + groupName(activeGroup);
+    }
+
+    public void syncActiveTickers() {
+        this.tickers = activeTickers().clone();
+    }
+
+    public static String[] defaultTickersOf(int group) {
+        if (group == GROUP_2) return DEFAULT_GROUP_2.clone();
+        if (group == GROUP_3) return DEFAULT_GROUP_3.clone();
+        return DEFAULT_GROUP_1.clone();
+    }
+
+    public static int clampGroup(int group) {
+        return Math.max(GROUP_STANDBY, Math.min(GROUP_COUNT, group));
     }
 
     public static WidgetPrefs load(Context ctx, int appWidgetId) {
+        SharedPreferences sp = prefs(ctx);
+        String raw = sp.getString(key(appWidgetId), sp.getString("default", null));
+        return fromJson(raw);
+    }
+
+    public static WidgetPrefs fromJson(String raw) {
         WidgetPrefs p = new WidgetPrefs();
-        String raw = prefs(ctx).getString(key(appWidgetId), prefs(ctx).getString("default", null));
-        if (raw == null) return p;
+        if (raw == null || raw.isEmpty()) {
+            p.syncActiveTickers();
+            return p;
+        }
         try {
             JSONObject o = new JSONObject(raw);
-            JSONArray t = o.optJSONArray("tickers");
-            if (t != null && t.length() > 0) {
-                String[] arr = new String[Math.min(10, t.length())];
-                for (int i = 0; i < arr.length; i++) arr[i] = t.getString(i);
-                p.tickers = arr;
+
+            // Migrate legacy single-list prefs into Group 1 seamlessly.
+            JSONArray legacyTickers = o.optJSONArray("tickers");
+            String[] parsedLegacy = parseJsonSymbolArray(legacyTickers);
+
+            JSONArray groupsArr = o.optJSONArray("groups");
+            if (groupsArr != null && groupsArr.length() > 0) {
+                for (int i = 0; i < GROUP_COUNT; i++) {
+                    JSONArray ga = i < groupsArr.length() ? groupsArr.optJSONArray(i) : null;
+                    String[] parsed = parseJsonSymbolArray(ga);
+                    if (parsed.length > 0) {
+                        p.groupTickers[i] = parsed;
+                    }
+                }
+            } else if (parsedLegacy.length > 0) {
+                p.groupTickers[0] = parsedLegacy;
             }
+
+            JSONArray namesArr = o.optJSONArray("groupNames");
+            if (namesArr != null) {
+                for (int i = 0; i < GROUP_COUNT && i < namesArr.length(); i++) {
+                    p.setGroupName(i + 1, namesArr.optString(i, DEFAULT_GROUP_NAMES[i]));
+                }
+            }
+
+            p.activeGroup = clampGroup(o.optInt("activeGroup", GROUP_1));
+            p.syncActiveTickers();
+
             p.opacityMode = o.optString("opacityMode", p.opacityMode);
             p.customOpacity = (float) o.optDouble("customOpacity", p.customOpacity);
             p.theme = o.optString("theme", p.theme);
@@ -80,16 +197,34 @@ public final class WidgetPrefs {
             p.alignV = o.optString("alignV", "center");
             p.marqueeSpeed = (float) o.optDouble("marqueeSpeed", o.optDouble("flowSpeed", 200) / 160.0);
         } catch (Exception ignored) {
+            p.syncActiveTickers();
         }
         return p;
     }
 
-    public void save(Context ctx, int appWidgetId) {
+    public String toJson() {
         try {
+            syncActiveTickers();
             JSONObject o = new JSONObject();
+            o.put("activeGroup", clampGroup(activeGroup));
+
+            JSONArray groupsArr = new JSONArray();
+            for (int i = 0; i < GROUP_COUNT; i++) {
+                JSONArray ga = new JSONArray();
+                String[] list = groupTickers[i] == null ? defaultTickersOf(i + 1) : groupTickers[i];
+                for (String s : list) ga.put(s);
+                groupsArr.put(ga);
+            }
+            o.put("groups", groupsArr);
+
+            JSONArray namesArr = new JSONArray();
+            for (int i = 0; i < GROUP_COUNT; i++) namesArr.put(groupName(i + 1));
+            o.put("groupNames", namesArr);
+
             JSONArray t = new JSONArray();
             for (String s : tickers) t.put(s);
             o.put("tickers", t);
+
             o.put("opacityMode", opacityMode);
             o.put("customOpacity", customOpacity);
             o.put("theme", theme);
@@ -116,19 +251,96 @@ public final class WidgetPrefs {
             o.put("alignH", alignH);
             o.put("alignV", alignV);
             o.put("marqueeSpeed", marqueeSpeed);
-            String json = o.toString();
-            SharedPreferences.Editor ed = prefs(ctx).edit();
-            ed.putString(key(appWidgetId), json);
-            ed.putString("default", json);
-            ed.apply();
+            return o.toString();
         } catch (Exception ignored) {
+            return "{}";
         }
+    }
+
+    public void save(Context ctx, int appWidgetId) {
+        String json = toJson();
+        SharedPreferences.Editor ed = prefs(ctx).edit();
+        ed.putString(key(appWidgetId), json);
+        ed.putString("default", json);
+        ed.apply();
+    }
+
+    /**
+     * Switches the active group (0 = standby, 1..3 = group 1..3) for default settings
+     * and every currently placed widget instance.
+     */
+    public static void switchActiveGroupForAll(Context ctx, int group) {
+        int clamped = clampGroup(group);
+        WidgetPrefs def = load(ctx, 0);
+        def.activeGroup = clamped;
+        def.syncActiveTickers();
+        def.save(ctx, 0);
+
+        try {
+            AppWidgetManager mgr = AppWidgetManager.getInstance(ctx);
+            Class<?>[] providers = {TelemetryWidgetProvider.class, SlimWidgetProvider.class, Wide4WidgetProvider.class};
+            for (Class<?> cls : providers) {
+                for (int id : mgr.getAppWidgetIds(new ComponentName(ctx, cls))) {
+                    WidgetPrefs wp = load(ctx, id);
+                    wp.activeGroup = clamped;
+                    wp.syncActiveTickers();
+                    prefs(ctx).edit().putString(key(id), wp.toJson()).apply();
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /**
+     * Returns true if at least one placed widget is active (not in standby mode).
+     */
+    public static boolean anyWidgetActive(Context ctx) {
+        try {
+            AppWidgetManager mgr = AppWidgetManager.getInstance(ctx);
+            Class<?>[] providers = {TelemetryWidgetProvider.class, SlimWidgetProvider.class, Wide4WidgetProvider.class};
+            for (Class<?> cls : providers) {
+                for (int id : mgr.getAppWidgetIds(new ComponentName(ctx, cls))) {
+                    WidgetPrefs wp = load(ctx, id);
+                    if (!wp.isStandby() && wp.activeTickers().length > 0) return true;
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return false;
+    }
+
+    private static String[] parseJsonSymbolArray(JSONArray arr) {
+        if (arr == null || arr.length() == 0) return new String[0];
+        int cap = Math.min(InstrumentCatalog.MAX_TICKERS, arr.length());
+        String[] tmp = new String[cap];
+        int count = 0;
+        for (int i = 0; i < cap; i++) {
+            String raw = arr.optString(i, "");
+            String resolved = InstrumentCatalog.resolveSymbol(raw);
+            if (resolved != null) {
+                boolean dup = false;
+                for (int j = 0; j < count; j++) {
+                    if (tmp[j].equals(resolved)) {
+                        dup = true;
+                        break;
+                    }
+                }
+                if (!dup) tmp[count++] = resolved;
+            }
+        }
+        return Arrays.copyOf(tmp, count);
     }
 
     public static void delete(Context ctx, int appWidgetId) {
         prefs(ctx).edit()
                 .remove(key(appWidgetId))
                 .remove("story_" + appWidgetId)
+                .remove("off_" + appWidgetId)
+                .remove("mq_s_" + appWidgetId)
+                .remove("off_t_" + appWidgetId)
+                .remove("sz_w_" + appWidgetId)
+                .remove("sz_h_" + appWidgetId)
+                .remove("sz_d_" + appWidgetId)
                 .apply();
     }
 
@@ -155,7 +367,6 @@ public final class WidgetPrefs {
     public static void putMarqueeAt(Context ctx, int appWidgetId, long at) {
         prefs(ctx).edit().putLong("off_t_" + appWidgetId, at).apply();
     }
-
 
     public static final int[] REFRESH_CHOICES = {1, 2, 5, 10, 15, 30, 60};
 

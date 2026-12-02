@@ -5,15 +5,21 @@ import android.graphics.Color;
 import android.graphics.Paint;
 
 /**
- * Optional hairline around glyphs. Off draws the fill alone.
+ * Optional hairline halo around glyphs. Off draws the fill alone.
+ * Reuses a thread-local {@link Paint} instance to avoid per-glyph allocations.
  */
 public final class TextInk {
     private static final ThreadLocal<Boolean> ON = new ThreadLocal<>();
+    private static final ThreadLocal<Paint> SCRATCH = ThreadLocal.withInitial(Paint::new);
 
     private TextInk() {}
 
     public static void use(boolean on) {
         ON.set(on);
+    }
+
+    public static void clear() {
+        ON.remove();
     }
 
     public static void draw(Canvas c, String text, float x, float y, Paint fill) {
@@ -24,7 +30,12 @@ public final class TextInk {
         }
         float size = Math.max(1f, fill.getTextSize());
         boolean light = luminance(fill.getColor()) >= 148;
-        Paint ink = new Paint(fill);
+        Paint ink = SCRATCH.get();
+        if (ink == null) {
+            ink = new Paint();
+            SCRATCH.set(ink);
+        }
+        ink.set(fill);
         ink.clearShadowLayer();
         float blur = Math.max(1.1f, size * 0.055f);
         int shade = light ? Color.argb(185, 0, 0, 0) : Color.argb(170, 255, 255, 255);

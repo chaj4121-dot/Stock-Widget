@@ -16,9 +16,14 @@ import android.util.TypedValue;
 import android.view.View;
 import android.widget.RemoteViews;
 
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -32,7 +37,11 @@ import app.telemetry.market.work.QuoteScheduler;
 
 public class TelemetryWidgetProvider extends AppWidgetProvider {
     public static final String ACTION_REFRESH = "app.telemetry.market.ACTION_REFRESH";
-    private static final ExecutorService IO = Executors.newSingleThreadExecutor();
+    private static final ExecutorService IO = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "widget-io");
+        t.setDaemon(true);
+        return t;
+    });
 
     @Override
     public void onEnabled(Context context) {
@@ -42,7 +51,17 @@ public class TelemetryWidgetProvider extends AppWidgetProvider {
     @Override
     public void onUpdate(Context context, AppWidgetManager manager, int[] ids) {
         QuoteScheduler.ensure(context);
-        for (int id : ids) updateOne(context, manager, id, true);
+        if (ids == null || ids.length == 0) return;
+        PendingResult pending = goAsync();
+        final Context app = context.getApplicationContext();
+        final int[] copy = ids.clone();
+        IO.execute(() -> {
+            try {
+                refreshIdsSync(app, copy);
+            } finally {
+                if (pending != null) pending.finish();
+            }
+        });
     }
 
     @Override
@@ -52,27 +71,121 @@ public class TelemetryWidgetProvider extends AppWidgetProvider {
 
     @Override
     public void onDeleted(Context context, int[] ids) {
-        for (int id : ids) WidgetPrefs.delete(context, id);
+        if (ids != null) {
+            for (int id : ids) WidgetPrefs.delete(context, id);
+        }
         if (!MarqueeScheduler.anyActive(context)) MarqueeScheduler.stop(context);
+        QuoteScheduler.ensure(context);
     }
 
     @Override
     public void onReceive(Context context, Intent intent) {
         super.onReceive(context, intent);
         String action = intent == null ? null : intent.getAction();
-        if (ACTION_REFRESH.equals(action) || Intent.ACTION_BOOT_COMPLETED.equals(action)) {
-            updateAll(context);
+        if (ACTION_REFRESH.equals(action)
+                || Intent.ACTION_BOOT_COMPLETED.equals(action)
+                || Intent.ACTION_MY_PACKAGE_REPLACED.equals(action)) {
+            PendingResult pending = goAsync();
+            final Context app = context.getApplicationContext();
+            IO.execute(() -> {
+                try {
+                    refreshAllSync(app);
+                    QuoteScheduler.ensure(app);
+                } finally {
+                    if (pending != null) pending.finish();
+                }
+            });
         }
     }
 
+    /**
+     * Async fire-and-forget update for all placed widgets (e.g. from UI actions).
+     */
     public static void updateAll(Context context) {
-        AppWidgetManager manager = AppWidgetManager.getInstance(context);
-        int[] a = manager.getAppWidgetIds(new ComponentName(context, TelemetryWidgetProvider.class));
-        for (int id : a) updateOne(context, manager, id, true);
-        int[] b = manager.getAppWidgetIds(new ComponentName(context, SlimWidgetProvider.class));
-        for (int id : b) updateOne(context, manager, id, true);
-        int[] c = manager.getAppWidgetIds(new ComponentName(context, Wide4WidgetProvider.class));
-        for (int id : c) updateOne(context, manager, id, true);
+        final Context app = context.getApplicationContext();
+        IO.execute(() -> {
+            refreshAllSync(app);
+            QuoteScheduler.ensure(app);
+        });
+    }
+
+    /**
+     * Synchronous, deduplicated batch refresh of every placed widget across all 3 providers.
+     * Safe to invoke from background worker threads and BroadcastReceiver goAsync() blocks.
+     */
+    public static void refreshAllSync(Context context) {
+        Context app = context.getApplicationContext();
+        AppWidgetManager manager = AppWidgetManager.getInstance(app);
+        List<Integer> allIds = new ArrayList<>();
+        Class<?>[] providers = {TelemetryWidgetProvider.class, SlimWidgetProvider.class, Wide4WidgetProvider.class};
+        for (Class<?> cls : providers) {
+            int[] ids = manager.getAppWidgetIds(new ComponentName(app, cls));
+            if (ids != null) {
+                for (int id : ids) allIds.add(id);
+            }
+        }
+        if (allIds.isEmpty()) return;
+        int[] arr = new int[allIds.size()];
+        for (int i = 0; i < allIds.size(); i++) arr[i] = allIds.get(i);
+        refreshIdsSync(app, arr);
+    }
+
+    private static void refreshIdsSync(Context app, int[] ids) {
+        if (ids == null || ids.length == 0) return;
+        AppWidgetManager manager = AppWidgetManager.getInstance(app);
+        DisplayMetrics dm = app.getResources().getDisplayMetrics();
+
+        Map<Integer, WidgetPrefs> prefsById = new HashMap<>();
+        Map<Integer, int[]> sizeById = new HashMap<>();
+        Set<String> allActiveSymbols = new LinkedHashSet<>();
+        boolean needLegacyMarquee = false;
+
+        List<Quote> cachedAll = QuoteCache.load(app);
+
+        // Phase 1: Immediate paint from cache (or clean standby bar) so UI responds instantly.
+        for (int id : ids) {
+            WidgetPrefs prefs = WidgetPrefs.load(app, id);
+            prefsById.put(id, prefs);
+            int[] wh = sizePx(manager, id, dm);
+            sizeById.put(id, wh);
+            WidgetPrefs.saveSize(app, id, wh[0], wh[1], dm.density);
+
+            float offset = WidgetPrefs.offsetOf(app, id);
+            PendingIntent cfgPi = activityPi(app, ConfigActivity.class, id, id);
+            if (prefs.isStandby()) {
+                push(app, manager, id, wh[0], wh[1], dm.density, prefs, Collections.emptyList(), cfgPi, false, offset);
+            } else {
+                String[] active = prefs.activeTickers();
+                if (Build.VERSION.SDK_INT < 31 && active.length > 4) needLegacyMarquee = true;
+                allActiveSymbols.addAll(Arrays.asList(active));
+                List<Quote> cached = QuoteCache.merge(active, null, cachedAll);
+                push(app, manager, id, wh[0], wh[1], dm.density, prefs, cached, cfgPi, false, offset);
+            }
+        }
+
+        if (Build.VERSION.SDK_INT >= 31) MarqueeScheduler.stop(app);
+        else if (needLegacyMarquee) MarqueeScheduler.start(app);
+        else if (!MarqueeScheduler.anyActive(app)) MarqueeScheduler.stop(app);
+
+        // Phase 2: Single deduplicated parallel network fetch for all active symbols.
+        if (allActiveSymbols.isEmpty()) return;
+        List<Quote> fresh = QuoteFetcher.fetch(allActiveSymbols.toArray(new String[0]));
+        if (!fresh.isEmpty()) {
+            QuoteCache.save(app, fresh);
+        }
+        List<Quote> latestAll = QuoteCache.load(app);
+
+        // Phase 3: Push fresh quotes & parallel-loaded logos to active widgets.
+        for (int id : ids) {
+            WidgetPrefs prefs = prefsById.get(id);
+            if (prefs == null || prefs.isStandby()) continue;
+            int[] wh = sizeById.get(id);
+            if (wh == null) continue;
+            float offset = WidgetPrefs.offsetOf(app, id);
+            PendingIntent cfgPi = activityPi(app, ConfigActivity.class, id, id);
+            List<Quote> merged = QuoteCache.merge(prefs.activeTickers(), fresh, latestAll);
+            push(app, manager, id, wh[0], wh[1], dm.density, prefs, merged, cfgPi, true, offset);
+        }
     }
 
     public static void updateOne(Context context, AppWidgetManager manager, int id) {
@@ -80,34 +193,41 @@ public class TelemetryWidgetProvider extends AppWidgetProvider {
     }
 
     public static void updateOne(Context context, AppWidgetManager manager, int id, boolean network) {
-        WidgetPrefs prefs = WidgetPrefs.load(context, id);
-        float marqueeOffset = WidgetPrefs.offsetOf(context, id);
-        if (Build.VERSION.SDK_INT >= 31) MarqueeScheduler.stop(context);
-        else if (prefs.tickers.length > 4) MarqueeScheduler.start(context);
-        DisplayMetrics dm = context.getResources().getDisplayMetrics();
-        int[] wh = sizePx(manager, id, dm, prefs);
+        Context app = context.getApplicationContext();
+        WidgetPrefs prefs = WidgetPrefs.load(app, id);
+        float marqueeOffset = WidgetPrefs.offsetOf(app, id);
+        String[] active = prefs.activeTickers();
+        if (Build.VERSION.SDK_INT >= 31) MarqueeScheduler.stop(app);
+        else if (!prefs.isStandby() && active.length > 4) MarqueeScheduler.start(app);
+
+        DisplayMetrics dm = app.getResources().getDisplayMetrics();
+        int[] wh = sizePx(manager, id, dm);
         int w = wh[0];
         int h = wh[1];
-        WidgetPrefs.saveSize(context, id, w, h, dm.density);
+        WidgetPrefs.saveSize(app, id, w, h, dm.density);
+        PendingIntent cfgPi = activityPi(app, ConfigActivity.class, id, id);
 
-        PendingIntent cfgPi = activityPi(context, ConfigActivity.class, id, id);
+        if (prefs.isStandby()) {
+            push(app, manager, id, w, h, dm.density, prefs, Collections.emptyList(), cfgPi, false, marqueeOffset);
+            return;
+        }
 
-        List<Quote> cached = QuoteCache.merge(prefs.tickers, null, QuoteCache.load(context));
-        push(context, manager, id, w, h, dm.density, prefs, cached, cfgPi, false, marqueeOffset);
+        List<Quote> cached = QuoteCache.merge(active, null, QuoteCache.load(app));
+        push(app, manager, id, w, h, dm.density, prefs, cached, cfgPi, false, marqueeOffset);
 
         if (!network) return;
         final int fw = w;
         final int fh = h;
         final float density = dm.density;
         IO.execute(() -> {
-            List<Quote> fresh = QuoteFetcher.fetch(prefs.tickers);
-            List<Quote> merged = QuoteCache.merge(prefs.tickers, fresh, QuoteCache.load(context));
-            if (!fresh.isEmpty()) QuoteCache.save(context, merged);
-            push(context, manager, id, fw, fh, density, prefs, merged, cfgPi, true, marqueeOffset);
+            List<Quote> fresh = QuoteFetcher.fetch(active);
+            if (!fresh.isEmpty()) QuoteCache.save(app, fresh);
+            List<Quote> merged = QuoteCache.merge(active, fresh, QuoteCache.load(app));
+            push(app, manager, id, fw, fh, density, prefs, merged, cfgPi, true, marqueeOffset);
         });
     }
 
-    private static int[] sizePx(AppWidgetManager manager, int id, DisplayMetrics dm, WidgetPrefs prefs) {
+    private static int[] sizePx(AppWidgetManager manager, int id, DisplayMetrics dm) {
         Bundle opts = manager.getAppWidgetOptions(id);
         int minW = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 360);
         int maxW = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, minW);
@@ -133,25 +253,29 @@ public class TelemetryWidgetProvider extends AppWidgetProvider {
             int w, int h, float density, WidgetPrefs prefs, List<Quote> quotes,
             PendingIntent cfgPi, boolean networkLogos, float marqueeOffset) {
         try {
-            boolean flow = prefs.tickers.length > 4 && Build.VERSION.SDK_INT >= 31;
+            String[] active = prefs.activeTickers();
+            boolean standby = prefs.isStandby();
+            boolean flow = !standby && active.length > 4 && Build.VERSION.SDK_INT >= 31;
             boolean slim = halfBar(manager, id, prefs);
             Map<String, Bitmap> logos = new HashMap<>();
-            if (prefs.showLogos) {
+            if (!standby && prefs.showLogos) {
                 int size = flow
                         ? TapeComposer.logoPx(prefs, density, slim)
                         : Math.max(48, Math.round(28f * density));
-                for (Quote q : quotes) {
-                    if (q == null || q.symbol == null) continue;
-                    logos.put(q.symbol, LogoCache.get(context, q.symbol, size, networkLogos));
+                Set<String> need = new LinkedHashSet<>(Arrays.asList(active));
+                if (quotes != null) {
+                    for (Quote q : quotes) {
+                        if (q != null && q.symbol != null && !q.symbol.isEmpty()) need.add(q.symbol);
+                    }
                 }
-                for (String s : prefs.tickers) {
-                    if (!logos.containsKey(s)) logos.put(s, LogoCache.get(context, s, size, networkLogos));
-                }
+                logos = LogoCache.prefetch(context, need, size, networkLogos);
             }
+
             Bitmap bmp = WidgetRenderer.render(w, h, density, prefs, quotes, logos, null, slim, marqueeOffset, flow);
             RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.widget_telemetry);
             views.setImageViewBitmap(R.id.widget_bitmap, bmp);
             views.removeAllViews(R.id.widget_tape_slot);
+
             if (flow && prefs.showSessionClock) {
                 Bitmap clock = WidgetRenderer.clockBitmap(prefs, density);
                 views.setImageViewBitmap(R.id.widget_clock, clock);
@@ -162,6 +286,7 @@ public class TelemetryWidgetProvider extends AppWidgetProvider {
             } else {
                 views.setViewVisibility(R.id.widget_clock, View.GONE);
             }
+
             if (flow) {
                 int viewport = Math.max(1, w - Math.round(16f * density));
                 TapeComposer.Tape tape = TapeComposer.compose(prefs, quotes, logos, density, viewport, slim);
@@ -183,7 +308,10 @@ public class TelemetryWidgetProvider extends AppWidgetProvider {
                 android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
                 p.setColor(Color.WHITE);
                 p.setTextSize(34);
-                String line = prefs.tickers.length == 0 ? "Market Telemetry" : String.join("   ", prefs.tickers);
+                String[] active = prefs.activeTickers();
+                String line = prefs.isStandby()
+                        ? "관망 중"
+                        : (active.length == 0 ? "Market Telemetry" : String.join("   ", active));
                 c.drawText(line, 24, Math.max(70, h / 2f), p);
                 RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.widget_telemetry);
                 views.setImageViewBitmap(R.id.widget_bitmap, bmp);

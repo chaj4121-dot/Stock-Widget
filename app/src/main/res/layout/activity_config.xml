@@ -1,26 +1,101 @@
 <?xml version="1.0" encoding="utf-8"?>
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/void_bg">
+    android:background="@color/void_bg"
+    android:orientation="vertical">
 
+    <!-- Pinned Live Preview Header -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:background="#091520"
         android:orientation="vertical"
-        android:padding="16dp">
+        android:paddingStart="16dp"
+        android:paddingTop="12dp"
+        android:paddingEnd="16dp"
+        android:paddingBottom="12dp">
 
-        <TextView
-            android:layout_width="wrap_content"
+        <LinearLayout
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="미리보기"
-            android:textColor="@color/paper"
-            android:textSize="20sp"
-            android:textStyle="bold" />
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="미리보기"
+                android:textColor="@color/paper"
+                android:textSize="17sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/preview_mode_badge"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:background="@drawable/bg_chip_selected"
+                android:paddingStart="10dp"
+                android:paddingTop="3dp"
+                android:paddingEnd="10dp"
+                android:paddingBottom="3dp"
+                android:text="G1 · 개별주"
+                android:textColor="@color/cyan"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+
+            <View
+                android:layout_width="0dp"
+                android:layout_height="1dp"
+                android:layout_weight="1" />
+
+            <TextView
+                android:id="@+id/bg_slate"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_chip_selected"
+                android:paddingStart="8dp"
+                android:paddingTop="3dp"
+                android:paddingEnd="8dp"
+                android:paddingBottom="3dp"
+                android:text="슬레이트"
+                android:textColor="@color/paper"
+                android:textSize="11sp" />
+
+            <TextView
+                android:id="@+id/bg_bright"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="5dp"
+                android:background="@drawable/bg_chip_idle"
+                android:paddingStart="8dp"
+                android:paddingTop="3dp"
+                android:paddingEnd="8dp"
+                android:paddingBottom="3dp"
+                android:text="밝은"
+                android:textColor="@color/steel"
+                android:textSize="11sp" />
+
+            <TextView
+                android:id="@+id/bg_dark"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="5dp"
+                android:background="@drawable/bg_chip_idle"
+                android:paddingStart="8dp"
+                android:paddingTop="3dp"
+                android:paddingEnd="8dp"
+                android:paddingBottom="3dp"
+                android:text="어두운"
+                android:textColor="@color/steel"
+                android:textSize="11sp" />
+        </LinearLayout>
 
         <FrameLayout
+            android:id="@+id/preview_backdrop"
             android:layout_width="match_parent"
-            android:layout_height="150dp"
+            android:layout_height="136dp"
             android:layout_marginTop="8dp"
             android:background="#4a6270">
 
@@ -32,358 +107,649 @@
                 android:contentDescription="widget preview"
                 android:scaleType="fitXY" />
         </FrameLayout>
+    </LinearLayout>
 
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
-            android:text="티커 (최대 4개, 콤마 구분, ^TNX 가능)"
-            android:textColor="@color/steel" />
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="#1A3042" />
 
-        <EditText
-            android:id="@+id/tickers"
-            android:layout_width="match_parent"
-            android:layout_height="52dp"
-            android:layout_marginTop="6dp"
-            android:background="@color/ink"
-            android:digits="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789,^.- ="
-            android:hint="META, SPCX, ^TNX"
-            android:inputType="textCapCharacters"
-            android:padding="12dp"
-            android:textColor="@color/paper"
-            android:textColorHint="@color/steel" />
+    <!-- Scrollable Settings Cards -->
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:fillViewport="true">
 
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
-            android:text="글래스"
-            android:textColor="@color/steel" />
-
-        <CheckBox
-            android:id="@+id/glass_on"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="글래스 효과"
-            android:textColor="@color/paper" />
-
-        <RadioGroup
-            android:id="@+id/glass_style"
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="horizontal">
-            <RadioButton android:id="@+id/glass_frost" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="프로스트" android:textColor="@color/paper" />
-            <RadioButton android:id="@+id/glass_mist" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:text="미스트" android:textColor="@color/paper" />
-            <RadioButton android:id="@+id/glass_tint" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:text="틴트" android:textColor="@color/paper" />
-            <RadioButton android:id="@+id/glass_dark" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:text="다크" android:textColor="@color/paper" />
-        </RadioGroup>
+            android:orientation="vertical"
+            android:padding="14dp">
 
-        <RadioGroup
-            android:id="@+id/glass_style2"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal">
-            <RadioButton android:id="@+id/glass_milk" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="밀크" android:textColor="@color/paper" />
-            <RadioButton android:id="@+id/glass_clear" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:text="클리어" android:textColor="@color/paper" />
-            <RadioButton android:id="@+id/glass_night" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:text="나이트" android:textColor="@color/paper" />
-            <RadioButton android:id="@+id/glass_edge" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:text="엣지" android:textColor="@color/paper" />
-        </RadioGroup>
+            <!-- CARD 1: Mode & Group Selector + Tickers / Indicators -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_card"
+                android:orientation="vertical"
+                android:padding="14dp">
 
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:text="모서리"
-            android:textColor="@color/steel" />
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="표시 모드 및 그룹"
+                    android:textColor="@color/paper"
+                    android:textSize="15sp"
+                    android:textStyle="bold" />
 
-        <RadioGroup
-            android:id="@+id/corner"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal">
-            <RadioButton android:id="@+id/corner_square" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="직각" android:textColor="@color/paper" />
-            <RadioButton android:id="@+id/corner_soft" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:text="살짝" android:textColor="@color/paper" />
-            <RadioButton android:id="@+id/corner_round" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:text="라운드" android:textColor="@color/paper" />
-            <RadioButton android:id="@+id/corner_pill" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:text="알약" android:textColor="@color/paper" />
-        </RadioGroup>
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:text="관망할 때는 미사용 모드로 숨기고, 그룹 1~3에 개별주·원자재·시장지표를 나눠 저장하세요."
+                    android:textColor="@color/steel"
+                    android:textSize="12sp" />
 
-        <TextView
-            android:id="@+id/opacity_label"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:text="투명도"
-            android:textColor="@color/steel" />
+                <!-- 4-way Group Selector -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:orientation="horizontal">
 
-        <SeekBar
-            android:id="@+id/custom_opacity"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:max="90" />
+                    <TextView
+                        android:id="@+id/tab_standby"
+                        android:layout_width="0dp"
+                        android:layout_height="44dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_tab_idle"
+                        android:gravity="center"
+                        android:text="미사용\n(관망)"
+                        android:textColor="@color/steel"
+                        android:textSize="11sp"
+                        android:textStyle="bold" />
 
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:text="크기"
-            android:textColor="@color/steel" />
+                    <TextView
+                        android:id="@+id/tab_group1"
+                        android:layout_width="0dp"
+                        android:layout_height="44dp"
+                        android:layout_marginStart="6dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_tab_active"
+                        android:gravity="center"
+                        android:text="그룹 1\n개별주"
+                        android:textColor="@color/cyan"
+                        android:textSize="11sp"
+                        android:textStyle="bold" />
 
-        <RadioGroup
-            android:id="@+id/size"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal">
-            <RadioButton android:id="@+id/size_compact" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="0.5 슬림" android:textColor="@color/paper" />
-            <RadioButton android:id="@+id/size_standard" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="12dp" android:text="표준" android:textColor="@color/paper" />
-            <RadioButton android:id="@+id/size_large" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="12dp" android:text="두껍게" android:textColor="@color/paper" />
-        </RadioGroup>
+                    <TextView
+                        android:id="@+id/tab_group2"
+                        android:layout_width="0dp"
+                        android:layout_height="44dp"
+                        android:layout_marginStart="6dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_tab_idle"
+                        android:gravity="center"
+                        android:text="그룹 2\n원자재·지표"
+                        android:textColor="@color/steel"
+                        android:textSize="11sp"
+                        android:textStyle="bold" />
 
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:text="글자 색"
-            android:textColor="@color/steel" />
+                    <TextView
+                        android:id="@+id/tab_group3"
+                        android:layout_width="0dp"
+                        android:layout_height="44dp"
+                        android:layout_marginStart="6dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_tab_idle"
+                        android:gravity="center"
+                        android:text="그룹 3\n지수·환율"
+                        android:textColor="@color/steel"
+                        android:textSize="11sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
 
-        <RadioGroup
-            android:id="@+id/tone"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal">
-            <RadioButton android:id="@+id/tone_light" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="밝은 글자" android:textColor="@color/paper" />
-            <RadioButton android:id="@+id/tone_dark" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="16dp" android:text="어두운 글자" android:textColor="@color/paper" />
-        </RadioGroup>
+                <!-- Standby Explanation Box -->
+                <LinearLayout
+                    android:id="@+id/standby_panel"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:background="@drawable/bg_input"
+                    android:orientation="vertical"
+                    android:padding="12dp"
+                    android:visibility="gone">
 
-        <CheckBox
-            android:id="@+id/text_halo"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="글자 테두리"
-            android:textColor="@color/paper" />
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="주식 관망 모드 활성화"
+                        android:textColor="@color/paper"
+                        android:textSize="14sp"
+                        android:textStyle="bold" />
 
-        <TextView
-            android:id="@+id/ticker_label"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:text="티커 글씨 125%"
-            android:textColor="@color/steel" />
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:lineSpacingMultiplier="1.3"
+                        android:text="홈 위젯에 주가와 등락률을 숨기고 '관망 중' 표시만 조용히 띄웁니다. 백그라운드 시세 조회도 자동 중단되며, 그룹 1~3에 저장한 종목은 그대로 유지됩니다."
+                        android:textColor="@color/steel"
+                        android:textSize="12sp" />
+                </LinearLayout>
 
-        <SeekBar
-            android:id="@+id/ticker_scale"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:max="70" />
+                <!-- Active Group Editor Box -->
+                <LinearLayout
+                    android:id="@+id/group_editor_panel"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:orientation="vertical">
 
-        <TextView
-            android:id="@+id/font_label"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:text="주가 글씨 100%"
-            android:textColor="@color/steel" />
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
 
-        <SeekBar
-            android:id="@+id/font_scale"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:max="70" />
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="그룹 이름"
+                            android:textColor="@color/steel"
+                            android:textSize="12sp" />
 
-        <TextView
-            android:id="@+id/marquee_label"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:text="흐름 속도 x1.0"
-            android:textColor="@color/steel" />
+                        <EditText
+                            android:id="@+id/group_name"
+                            android:layout_width="0dp"
+                            android:layout_height="38dp"
+                            android:layout_marginStart="10dp"
+                            android:layout_weight="1"
+                            android:background="@drawable/bg_input"
+                            android:hint="예: 개별주, 원자재·지표"
+                            android:inputType="text"
+                            android:maxLength="14"
+                            android:paddingStart="10dp"
+                            android:paddingEnd="10dp"
+                            android:singleLine="true"
+                            android:textColor="@color/paper"
+                            android:textColorHint="@color/steel"
+                            android:textSize="13sp" />
 
-        <SeekBar
-            android:id="@+id/marquee_speed"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:max="290" />
+                        <TextView
+                            android:id="@+id/reset_group"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="8dp"
+                            android:background="@drawable/bg_chip_idle"
+                            android:paddingStart="10dp"
+                            android:paddingTop="6dp"
+                            android:paddingEnd="10dp"
+                            android:paddingBottom="6dp"
+                            android:text="기본값"
+                            android:textColor="@color/steel"
+                            android:textSize="11sp" />
+                    </LinearLayout>
 
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="5개 이상은 홈 화면이 직접 흘립니다. One UI 알람 제한을 쓰지 않아 끊기지 않습니다."
-            android:textColor="@color/steel"
-            android:textSize="12sp" />
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:text="티커·지표 (최대 12개, 5개 이상 자동 흐름 · 한글/영문/야후 심볼 지원)"
+                        android:textColor="@color/steel"
+                        android:textSize="12sp" />
 
-        <TextView
-            android:id="@+id/refresh_label"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:text="시세 갱신 5분"
-            android:textColor="@color/steel" />
+                    <EditText
+                        android:id="@+id/tickers"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:background="@drawable/bg_input"
+                        android:hint="예: NVDA, META, 구리, 금, WTI, ^TNX, 원달러"
+                        android:inputType="textNoSuggestions|textMultiLine"
+                        android:minHeight="48dp"
+                        android:padding="11dp"
+                        android:textColor="@color/paper"
+                        android:textColorHint="@color/steel"
+                        android:textSize="14sp" />
 
-        <SeekBar
-            android:id="@+id/refresh_min"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:max="6" />
+                    <TextView
+                        android:id="@+id/resolved_summary"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:textColor="@color/cyan"
+                        android:textSize="11sp" />
 
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="1분, 2분, 5분, 10분, 15분, 30분, 1시간. 화면이 꺼지면 조금 늦을 수 있습니다."
-            android:textColor="@color/steel"
-            android:textSize="12sp" />
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:text="원클릭 원자재 · 거시지표 추가 (탭해서 추가/제거)"
+                        android:textColor="@color/steel"
+                        android:textSize="12sp" />
 
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:text="가격 글씨"
-            android:textColor="@color/steel" />
+                    <LinearLayout
+                        android:id="@+id/indicator_chips_container"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:orientation="vertical" />
+                </LinearLayout>
+            </LinearLayout>
 
-        <RadioGroup
-            android:id="@+id/weight"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal">
-            <RadioButton android:id="@+id/weight_regular" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="보통" android:textColor="@color/paper" />
-            <RadioButton android:id="@+id/weight_medium" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="12dp" android:text="미디엄" android:textColor="@color/paper" />
-            <RadioButton android:id="@+id/weight_bold" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="12dp" android:text="볼드" android:textColor="@color/paper" />
-        </RadioGroup>
+            <!-- CARD 2: Background & Glass -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:background="@drawable/bg_card"
+                android:orientation="vertical"
+                android:padding="14dp">
 
-        <CheckBox
-            android:id="@+id/dividers"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="티커 구분선"
-            android:textColor="@color/paper" />
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="배경 및 글래스"
+                    android:textColor="@color/paper"
+                    android:textSize="15sp"
+                    android:textStyle="bold" />
 
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:text="가로 정렬"
-            android:textColor="@color/steel" />
+                <CheckBox
+                    android:id="@+id/glass_on"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:text="글래스 효과"
+                    android:textColor="@color/paper" />
 
-        <RadioGroup
-            android:id="@+id/align_h"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal">
-            <RadioButton android:id="@+id/align_left" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="좌" android:textColor="@color/paper" />
-            <RadioButton android:id="@+id/align_h_center" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="12dp" android:text="가운데" android:textColor="@color/paper" />
-            <RadioButton android:id="@+id/align_right" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="12dp" android:text="우" android:textColor="@color/paper" />
-        </RadioGroup>
+                <RadioGroup
+                    android:id="@+id/glass_style"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal">
+                    <RadioButton android:id="@+id/glass_frost" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="프로스트" android:textColor="@color/paper" />
+                    <RadioButton android:id="@+id/glass_mist" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="6dp" android:text="미스트" android:textColor="@color/paper" />
+                    <RadioButton android:id="@+id/glass_tint" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="6dp" android:text="틴트" android:textColor="@color/paper" />
+                    <RadioButton android:id="@+id/glass_dark" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="6dp" android:text="다크" android:textColor="@color/paper" />
+                </RadioGroup>
 
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:text="세로 정렬"
-            android:textColor="@color/steel" />
+                <RadioGroup
+                    android:id="@+id/glass_style2"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal">
+                    <RadioButton android:id="@+id/glass_milk" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="밀크" android:textColor="@color/paper" />
+                    <RadioButton android:id="@+id/glass_clear" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="6dp" android:text="클리어" android:textColor="@color/paper" />
+                    <RadioButton android:id="@+id/glass_night" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="6dp" android:text="나이트" android:textColor="@color/paper" />
+                    <RadioButton android:id="@+id/glass_edge" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="6dp" android:text="엣지" android:textColor="@color/paper" />
+                </RadioGroup>
 
-        <RadioGroup
-            android:id="@+id/align_v"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal">
-            <RadioButton android:id="@+id/align_top" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="상" android:textColor="@color/paper" />
-            <RadioButton android:id="@+id/align_v_center" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="12dp" android:text="가운데" android:textColor="@color/paper" />
-            <RadioButton android:id="@+id/align_bottom" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="12dp" android:text="하" android:textColor="@color/paper" />
-        </RadioGroup>
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:text="모서리"
+                    android:textColor="@color/steel" />
 
-        <CheckBox
-            android:id="@+id/header"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:text="제목·시간 표시"
-            android:textColor="@color/paper" />
+                <RadioGroup
+                    android:id="@+id/corner"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal">
+                    <RadioButton android:id="@+id/corner_square" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="직각" android:textColor="@color/paper" />
+                    <RadioButton android:id="@+id/corner_soft" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="6dp" android:text="살짝" android:textColor="@color/paper" />
+                    <RadioButton android:id="@+id/corner_round" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="6dp" android:text="라운드" android:textColor="@color/paper" />
+                    <RadioButton android:id="@+id/corner_pill" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="6dp" android:text="알약" android:textColor="@color/paper" />
+                </RadioGroup>
 
-        <CheckBox
-            android:id="@+id/logos"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="회사 로고"
-            android:textColor="@color/paper" />
+                <TextView
+                    android:id="@+id/opacity_label"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="투명도"
+                    android:textColor="@color/steel" />
 
-        <CheckBox
-            android:id="@+id/hide_move"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="휴장 시 상승/하락 숨김"
-            android:textColor="@color/paper" />
+                <SeekBar
+                    android:id="@+id/custom_opacity"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:max="90" />
 
-        <CheckBox
-            android:id="@+id/session_clock"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="우측 상단 장 시간"
-            android:textColor="@color/paper" />
+                <CheckBox
+                    android:id="@+id/border"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="외곽 테두리"
+                    android:textColor="@color/paper" />
+            </LinearLayout>
 
-        <TextView
-            android:id="@+id/clock_label"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:text="장 시간 글씨 100%"
-            android:textColor="@color/steel" />
+            <!-- CARD 3: Typography & Display -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:background="@drawable/bg_card"
+                android:orientation="vertical"
+                android:padding="14dp">
 
-        <SeekBar
-            android:id="@+id/clock_scale"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:max="120" />
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="타이포 및 표시 옵션"
+                    android:textColor="@color/paper"
+                    android:textSize="15sp"
+                    android:textStyle="bold" />
 
-        <TextView
-            android:id="@+id/clock_shift_label"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:text="장 시간 높이 위에서 35%"
-            android:textColor="@color/steel" />
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:text="크기"
+                    android:textColor="@color/steel" />
 
-        <SeekBar
-            android:id="@+id/clock_shift"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:max="100" />
+                <RadioGroup
+                    android:id="@+id/size"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal">
+                    <RadioButton android:id="@+id/size_compact" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="0.5 슬림" android:textColor="@color/paper" />
+                    <RadioButton android:id="@+id/size_standard" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="12dp" android:text="표준" android:textColor="@color/paper" />
+                    <RadioButton android:id="@+id/size_large" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="12dp" android:text="두껍게" android:textColor="@color/paper" />
+                </RadioGroup>
 
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:text="소수점"
-            android:textColor="@color/steel" />
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:text="글자 색"
+                    android:textColor="@color/steel" />
 
-        <RadioGroup
-            android:id="@+id/decimals"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal">
-            <RadioButton android:id="@+id/dec_0" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="없음" android:textColor="@color/paper" />
-            <RadioButton android:id="@+id/dec_1" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="12dp" android:text="한 자리" android:textColor="@color/paper" />
-            <RadioButton android:id="@+id/dec_2" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="12dp" android:text="두 자리" android:textColor="@color/paper" />
-        </RadioGroup>
+                <RadioGroup
+                    android:id="@+id/tone"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal">
+                    <RadioButton android:id="@+id/tone_light" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="밝은 글자" android:textColor="@color/paper" />
+                    <RadioButton android:id="@+id/tone_dark" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="16dp" android:text="어두운 글자" android:textColor="@color/paper" />
+                </RadioGroup>
 
-        <CheckBox
-            android:id="@+id/border"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="외곽 테두리"
-            android:textColor="@color/paper" />
+                <CheckBox
+                    android:id="@+id/text_halo"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="글자 테두리 (밝은 사진 배경 가독성)"
+                    android:textColor="@color/paper" />
 
-        <CheckBox
-            android:id="@+id/sparklines"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="스파크라인"
-            android:textColor="@color/paper" />
+                <TextView
+                    android:id="@+id/ticker_label"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:text="티커 글씨 125%"
+                    android:textColor="@color/steel" />
+
+                <SeekBar
+                    android:id="@+id/ticker_scale"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:max="70" />
+
+                <TextView
+                    android:id="@+id/font_label"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:text="주가 글씨 100%"
+                    android:textColor="@color/steel" />
+
+                <SeekBar
+                    android:id="@+id/font_scale"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:max="70" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:text="가격 글씨 굵기"
+                    android:textColor="@color/steel" />
+
+                <RadioGroup
+                    android:id="@+id/weight"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal">
+                    <RadioButton android:id="@+id/weight_regular" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="보통" android:textColor="@color/paper" />
+                    <RadioButton android:id="@+id/weight_medium" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="12dp" android:text="미디엄" android:textColor="@color/paper" />
+                    <RadioButton android:id="@+id/weight_bold" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="12dp" android:text="볼드" android:textColor="@color/paper" />
+                </RadioGroup>
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:text="소수점"
+                    android:textColor="@color/steel" />
+
+                <RadioGroup
+                    android:id="@+id/decimals"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal">
+                    <RadioButton android:id="@+id/dec_0" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="없음" android:textColor="@color/paper" />
+                    <RadioButton android:id="@+id/dec_1" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="12dp" android:text="한 자리" android:textColor="@color/paper" />
+                    <RadioButton android:id="@+id/dec_2" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="12dp" android:text="두 자리" android:textColor="@color/paper" />
+                </RadioGroup>
+
+                <CheckBox
+                    android:id="@+id/logos"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:text="회사 · 지표 로고 아이콘"
+                    android:textColor="@color/paper" />
+
+                <CheckBox
+                    android:id="@+id/dividers"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="티커 구분선"
+                    android:textColor="@color/paper" />
+
+                <CheckBox
+                    android:id="@+id/sparklines"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="스파크라인 (표준·두껍게)"
+                    android:textColor="@color/paper" />
+
+                <CheckBox
+                    android:id="@+id/header"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="상단 그룹명·시간 표시"
+                    android:textColor="@color/paper" />
+
+                <CheckBox
+                    android:id="@+id/hide_move"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="휴장 시 주식 등락 숨김 (원자재·환율·코인은 유지)"
+                    android:textColor="@color/paper" />
+            </LinearLayout>
+
+            <!-- CARD 4: Alignment & Marquee Flow -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:background="@drawable/bg_card"
+                android:orientation="vertical"
+                android:padding="14dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="정렬 및 흐름"
+                    android:textColor="@color/paper"
+                    android:textSize="15sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:text="가로 정렬"
+                    android:textColor="@color/steel" />
+
+                <RadioGroup
+                    android:id="@+id/align_h"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal">
+                    <RadioButton android:id="@+id/align_left" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="좌" android:textColor="@color/paper" />
+                    <RadioButton android:id="@+id/align_h_center" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="12dp" android:text="가운데" android:textColor="@color/paper" />
+                    <RadioButton android:id="@+id/align_right" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="12dp" android:text="우" android:textColor="@color/paper" />
+                </RadioGroup>
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="세로 정렬"
+                    android:textColor="@color/steel" />
+
+                <RadioGroup
+                    android:id="@+id/align_v"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal">
+                    <RadioButton android:id="@+id/align_top" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="상" android:textColor="@color/paper" />
+                    <RadioButton android:id="@+id/align_v_center" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="12dp" android:text="가운데" android:textColor="@color/paper" />
+                    <RadioButton android:id="@+id/align_bottom" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="12dp" android:text="하" android:textColor="@color/paper" />
+                </RadioGroup>
+
+                <TextView
+                    android:id="@+id/marquee_label"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:text="흐름 속도 x1.0"
+                    android:textColor="@color/steel" />
+
+                <SeekBar
+                    android:id="@+id/marquee_speed"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:max="290" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="5개 이상은 홈 화면이 직접 흘립니다. One UI 알람 제한을 쓰지 않아 끊기지 않습니다."
+                    android:textColor="@color/steel"
+                    android:textSize="12sp" />
+            </LinearLayout>
+
+            <!-- CARD 5: Session Clock & Refresh Interval -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:layout_marginBottom="8dp"
+                android:background="@drawable/bg_card"
+                android:orientation="vertical"
+                android:padding="14dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="장 시간 및 시세 갱신"
+                    android:textColor="@color/paper"
+                    android:textSize="15sp"
+                    android:textStyle="bold" />
+
+                <CheckBox
+                    android:id="@+id/session_clock"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:text="우측 상단 장 시간 (PRE / CLOSES / AFTER / 24H)"
+                    android:textColor="@color/paper" />
+
+                <TextView
+                    android:id="@+id/clock_label"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:text="장 시간 글씨 100%"
+                    android:textColor="@color/steel" />
+
+                <SeekBar
+                    android:id="@+id/clock_scale"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:max="120" />
+
+                <TextView
+                    android:id="@+id/clock_shift_label"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="장 시간 높이 위에서 35%"
+                    android:textColor="@color/steel" />
+
+                <SeekBar
+                    android:id="@+id/clock_shift"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:max="100" />
+
+                <TextView
+                    android:id="@+id/refresh_label"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:text="시세 갱신 5분"
+                    android:textColor="@color/steel" />
+
+                <SeekBar
+                    android:id="@+id/refresh_min"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:max="6" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="1분, 2분, 5분, 10분, 15분, 30분, 1시간. 미사용(관망) 모드에서는 자동 중지됩니다."
+                    android:textColor="@color/steel"
+                    android:textSize="12sp" />
+            </LinearLayout>
+        </LinearLayout>
+    </ScrollView>
+
+    <!-- Pinned Bottom Apply Bar -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="#091520"
+        android:paddingStart="16dp"
+        android:paddingTop="10dp"
+        android:paddingEnd="16dp"
+        android:paddingBottom="12dp">
 
         <Button
             android:id="@+id/save"
             android:layout_width="match_parent"
-            android:layout_height="52dp"
-            android:layout_marginTop="16dp"
+            android:layout_height="50dp"
             android:backgroundTint="@color/cyan"
             android:text="위젯 적용"
-            android:textColor="@color/void_bg" />
+            android:textColor="@color/void_bg"
+            android:textStyle="bold" />
     </LinearLayout>
-</ScrollView>
+</LinearLayout>

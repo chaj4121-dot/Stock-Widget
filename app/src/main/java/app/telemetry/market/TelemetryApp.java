@@ -17,29 +17,27 @@ public class TelemetryApp extends Application {
         super.onCreate();
         QuoteScheduler.ensure(this);
 
-        IntentFilter f = new IntentFilter();
-        f.addAction(Intent.ACTION_SCREEN_ON);
-        f.addAction(Intent.ACTION_SCREEN_OFF);
-        BroadcastReceiver rcv = new BroadcastReceiver() {
-            @Override
-            public void onReceive(Context ctx, Intent i) {
-                if (Intent.ACTION_SCREEN_ON.equals(i.getAction())) {
-                    if (MarqueeScheduler.anyActive(ctx)) MarqueeScheduler.start(ctx);
-                } else {
-                    MarqueeScheduler.stop(ctx);
+        // API 31+ uses native launcher layoutAnimation for scrolling tapes; no screen receiver needed.
+        if (Build.VERSION.SDK_INT < 31) {
+            IntentFilter f = new IntentFilter();
+            f.addAction(Intent.ACTION_SCREEN_ON);
+            f.addAction(Intent.ACTION_SCREEN_OFF);
+            BroadcastReceiver rcv = new BroadcastReceiver() {
+                @Override
+                public void onReceive(Context ctx, Intent i) {
+                    if (Intent.ACTION_SCREEN_ON.equals(i.getAction())) {
+                        if (MarqueeScheduler.anyActive(ctx)) MarqueeScheduler.start(ctx);
+                    } else {
+                        MarqueeScheduler.stop(ctx);
+                    }
                 }
-            }
-        };
-        // Android 14+: 런타임 리시버 등록 시 export 플래그 필수
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            registerReceiver(rcv, f, Context.RECEIVER_NOT_EXPORTED);
-        } else {
+            };
             registerReceiver(rcv, f);
-        }
 
-        PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
-        if (pm != null && pm.isInteractive() && MarqueeScheduler.anyActive(this)) {
-            MarqueeScheduler.start(this);
+            PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+            if (pm != null && pm.isInteractive() && MarqueeScheduler.anyActive(this)) {
+                MarqueeScheduler.start(this);
+            }
         }
     }
 }
