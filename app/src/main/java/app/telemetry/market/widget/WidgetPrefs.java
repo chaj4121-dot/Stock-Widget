@@ -307,37 +307,81 @@ public final class WidgetPrefs {
     }
 
     public void save(Context ctx, int appWidgetId) {
-        String json = toJson();
-        SharedPreferences.Editor ed = prefs(ctx).edit();
-        ed.putString(key(appWidgetId), json);
-        ed.putString("default", json);
-        ed.apply();
+        saveAndSync(ctx, appWidgetId);
     }
 
     /**
-     * Switches the active group (0 = standby, 1..3 = group 1..3) for default settings
-     * and every currently placed widget instance.
+     * Persists settings synchronously via commit() and keeps App (w_0), default,
+     * and placed home-screen widgets consistent so edits take effect on the first save.
      */
-    public static void switchActiveGroupForAll(Context ctx, int group) {
-        int clamped = clampGroup(group);
-        WidgetPrefs def = load(ctx, 0);
-        def.activeGroup = clamped;
-        def.syncActiveTickers();
-        def.save(ctx, 0);
+    public void saveAndSync(Context ctx, int appWidgetId) {
+        String json = toJson();
+        SharedPreferences sp = prefs(ctx);
+        SharedPreferences.Editor ed = sp.edit();
+        ed.putString(key(appWidgetId), json);
+        ed.putString(key(0), json);
+        ed.putString("default", json);
 
         try {
             AppWidgetManager mgr = AppWidgetManager.getInstance(ctx);
             Class<?>[] providers = {TelemetryWidgetProvider.class, SlimWidgetProvider.class, Wide4WidgetProvider.class};
             for (Class<?> cls : providers) {
-                for (int id : mgr.getAppWidgetIds(new ComponentName(ctx, cls))) {
-                    WidgetPrefs wp = load(ctx, id);
-                    wp.activeGroup = clamped;
-                    wp.syncActiveTickers();
-                    prefs(ctx).edit().putString(key(id), wp.toJson()).apply();
+                int[] ids = mgr.getAppWidgetIds(new ComponentName(ctx, cls));
+                if (ids == null) continue;
+                for (int id : ids) {
+                    if (appWidgetId == 0 || id == appWidgetId) {
+                        // Editing from App (id==0) applies to all placed widgets; editing a widget updates itself.
+                        ed.putString(key(id), json);
+                    } else {
+                        // Other placed widgets keep their own visual styling while sharing Groups 1-3 definitions.
+                        WidgetPrefs other = fromJson(sp.getString(key(id), json));
+                        for (int g = 1; g <= GROUP_COUNT; g++) {
+                            other.setGroupTickers(g, tickersOfGroup(g));
+                            other.setGroupName(g, groupName(g));
+                            other.setGroupChartRange(g, chartRangeOfGroup(g));
+                        }
+                        other.syncActiveTickers();
+                        ed.putString(key(id), other.toJson());
+                    }
                 }
             }
         } catch (Throwable ignored) {
         }
+        ed.commit();
+    }
+
+    /**
+     * Switches the active group (0 = standby, 1..3 = group 1..3) for default settings
+     * and every currently placed widget instance synchronously.
+     */
+    public static void switchActiveGroupForAll(Context ctx, int group) {
+        int clamped = clampGroup(group);
+        SharedPreferences sp = prefs(ctx);
+        SharedPreferences.Editor ed = sp.edit();
+
+        WidgetPrefs def = load(ctx, 0);
+        def.activeGroup = clamped;
+        def.syncActiveTickers();
+        String defJson = def.toJson();
+        ed.putString(key(0), defJson);
+        ed.putString("default", defJson);
+
+        try {
+            AppWidgetManager mgr = AppWidgetManager.getInstance(ctx);
+            Class<?>[] providers = {TelemetryWidgetProvider.class, SlimWidgetProvider.class, Wide4WidgetProvider.class};
+            for (Class<?> cls : providers) {
+                int[] ids = mgr.getAppWidgetIds(new ComponentName(ctx, cls));
+                if (ids == null) continue;
+                for (int id : ids) {
+                    WidgetPrefs wp = load(ctx, id);
+                    wp.activeGroup = clamped;
+                    wp.syncActiveTickers();
+                    ed.putString(key(id), wp.toJson());
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        ed.commit();
     }
 
     /**
@@ -406,7 +450,7 @@ public final class WidgetPrefs {
     }
 
     public static void putMarqueeStart(Context ctx, int appWidgetId, long at) {
-        prefs(ctx).edit().putLong("mq_s_" + appWidgetId, at).apply();
+        prefs(ctx).edit().putLong("mq_s_" + appWidgetId, at).commit();
     }
 
     public static long lastMarqueeAt(Context ctx, int appWidgetId) {
@@ -438,7 +482,7 @@ public final class WidgetPrefs {
     }
 
     public static void saveRefreshMinutes(Context ctx, int minutes) {
-        prefs(ctx).edit().putInt("refreshMin", minutes).apply();
+        prefs(ctx).edit().putInt("refreshMin", minutes).commit();
     }
 
     private static String key(int id) {
@@ -463,6 +507,18 @@ public final class WidgetPrefs {
 
     public float alpha() {
         if (!glassOn) return 0f;
+        return configuredAlpha();
+    }
+
+    /**
+     * Configured opacity percentage (0-90) independent of glassOn toggle,
+     * so unchecking and re-checking glass never resets opacity to 0%.
+     */
+    public int sliderOpacityPct() {
+        return Math.max(0, Math.min(90, Math.round(configuredAlpha() * 100f)));
+    }
+
+    private float configuredAlpha() {
         switch (opacityMode) {
             case "transparent":
                 return 0.05f;

@@ -122,6 +122,8 @@ public class ConfigActivity extends AppCompatActivity {
 
     private void bindStaticOptions(WidgetPrefs prefs) {
         ((CheckBox) findViewById(R.id.glass_on)).setChecked(prefs.glassOn);
+        ((RadioGroup) findViewById(R.id.glass_style)).clearCheck();
+        ((RadioGroup) findViewById(R.id.glass_style2)).clearCheck();
         switch (prefs.glassStyle) {
             case "mist": ((RadioButton) findViewById(R.id.glass_mist)).setChecked(true); break;
             case "tint": ((RadioButton) findViewById(R.id.glass_tint)).setChecked(true); break;
@@ -148,8 +150,8 @@ public class ConfigActivity extends AppCompatActivity {
 
         SeekBar customOp = findViewById(R.id.custom_opacity);
         TextView opacityLabel = findViewById(R.id.opacity_label);
-        int startOp = Math.round(prefs.alpha() * 100f);
-        customOp.setProgress(Math.max(0, startOp));
+        int startOp = prefs.sliderOpacityPct();
+        customOp.setProgress(startOp);
         opacityLabel.setText(String.format(Locale.US, "투명도 %d%%", startOp));
 
         switch (prefs.size) {
@@ -512,13 +514,24 @@ public class ConfigActivity extends AppCompatActivity {
                 R.id.glass_style, R.id.glass_style2, R.id.size, R.id.tone,
                 R.id.corner, R.id.weight, R.id.align_h, R.id.align_v, R.id.decimals
         };
+        final boolean[] syncingGlass = {false};
         for (int id : groups) {
             ((RadioGroup) findViewById(id)).setOnCheckedChangeListener((g, i) -> {
+                if (syncingGlass[0]) return;
                 if (g.getId() == R.id.glass_style && i != -1) {
-                    ((RadioGroup) findViewById(R.id.glass_style2)).clearCheck();
-                }
-                if (g.getId() == R.id.glass_style2 && i != -1) {
-                    ((RadioGroup) findViewById(R.id.glass_style)).clearCheck();
+                    syncingGlass[0] = true;
+                    try {
+                        ((RadioGroup) findViewById(R.id.glass_style2)).clearCheck();
+                    } finally {
+                        syncingGlass[0] = false;
+                    }
+                } else if (g.getId() == R.id.glass_style2 && i != -1) {
+                    syncingGlass[0] = true;
+                    try {
+                        ((RadioGroup) findViewById(R.id.glass_style)).clearCheck();
+                    } finally {
+                        syncingGlass[0] = false;
+                    }
                 }
                 refreshPreview();
             });
@@ -633,11 +646,11 @@ public class ConfigActivity extends AppCompatActivity {
     private void saveAndFinish() {
         commitCurrentGroupEdits();
         WidgetPrefs next = collect();
-        next.save(this, appWidgetId);
+        next.saveAndSync(this, appWidgetId);
         int refreshIdx = ((SeekBar) findViewById(R.id.refresh_min)).getProgress();
         WidgetPrefs.saveRefreshMinutes(this, WidgetPrefs.REFRESH_CHOICES[refreshIdx]);
         WidgetPrefs.putMarqueeStart(this, appWidgetId, SystemClock.elapsedRealtime());
-        TelemetryWidgetProvider.updateAll(this);
+        TelemetryWidgetProvider.applyAndRefreshAll(this);
         QuoteScheduler.ensure(this);
 
         if (appWidgetId != 0) {

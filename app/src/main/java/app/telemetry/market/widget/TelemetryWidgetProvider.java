@@ -26,6 +26,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import app.telemetry.market.R;
 import app.telemetry.market.config.ConfigActivity;
@@ -37,7 +38,14 @@ import app.telemetry.market.work.QuoteScheduler;
 
 public class TelemetryWidgetProvider extends AppWidgetProvider {
     public static final String ACTION_REFRESH = "app.telemetry.market.ACTION_REFRESH";
-    private static final ExecutorService IO = Executors.newSingleThreadExecutor(r -> {
+
+    /**
+     * Monotonic refresh generation. Any older in-flight network fetch whose generation
+     * no longer matches drops its result instead of overwriting newer user settings.
+     */
+    private static final AtomicInteger REFRESH_GEN = new AtomicInteger(0);
+
+    private static final ExecutorService IO = Executors.newCachedThreadPool(r -> {
         Thread t = new Thread(r, "widget-io");
         t.setDaemon(true);
         return t;
@@ -99,14 +107,30 @@ public class TelemetryWidgetProvider extends AppWidgetProvider {
     }
 
     /**
-     * Async fire-and-forget update for all placed widgets (e.g. from UI actions).
+     * Immediately repaints every placed widget synchronously from cached quotes + freshly
+     * committed settings (so home-screen changes apply on the very first save), then kicks
+     * off a non-blocking network refresh guarded by {@link #REFRESH_GEN}.
      */
-    public static void updateAll(Context context) {
+    public static void applyAndRefreshAll(Context context) {
         final Context app = context.getApplicationContext();
+        final int[] ids = allPlacedWidgetIds(app);
+        final int gen = REFRESH_GEN.incrementAndGet();
+        if (ids.length == 0) return;
+
+        final Map<String, Set<String>> symbolsByRange = pushCachedIds(app, ids);
+        if (symbolsByRange.isEmpty()) return;
+
         IO.execute(() -> {
-            refreshAllSync(app);
+            fetchAndPushFresh(app, ids, symbolsByRange, gen);
             QuoteScheduler.ensure(app);
         });
+    }
+
+    /**
+     * Immediate paint + async network refresh for all placed widgets (e.g. from UI actions).
+     */
+    public static void updateAll(Context context) {
+        applyAndRefreshAll(context);
     }
 
     /**
@@ -115,6 +139,12 @@ public class TelemetryWidgetProvider extends AppWidgetProvider {
      */
     public static void refreshAllSync(Context context) {
         Context app = context.getApplicationContext();
+        int[] ids = allPlacedWidgetIds(app);
+        if (ids.length == 0) return;
+        refreshIdsSync(app, ids);
+    }
+
+    private static int[] allPlacedWidgetIds(Context app) {
         AppWidgetManager manager = AppWidgetManager.getInstance(app);
         List<Integer> allIds = new ArrayList<>();
         Class<?>[] providers = {TelemetryWidgetProvider.class, SlimWidgetProvider.class, Wide4WidgetProvider.class};
@@ -124,30 +154,29 @@ public class TelemetryWidgetProvider extends AppWidgetProvider {
                 for (int id : ids) allIds.add(id);
             }
         }
-        if (allIds.isEmpty()) return;
         int[] arr = new int[allIds.size()];
         for (int i = 0; i < allIds.size(); i++) arr[i] = allIds.get(i);
-        refreshIdsSync(app, arr);
+        return arr;
     }
 
     private static void refreshIdsSync(Context app, int[] ids) {
         if (ids == null || ids.length == 0) return;
+        final int gen = REFRESH_GEN.incrementAndGet();
+        Map<String, Set<String>> symbolsByRange = pushCachedIds(app, ids);
+        if (symbolsByRange.isEmpty()) return;
+        fetchAndPushFresh(app, ids, symbolsByRange, gen);
+    }
+
+    private static Map<String, Set<String>> pushCachedIds(Context app, int[] ids) {
         AppWidgetManager manager = AppWidgetManager.getInstance(app);
         DisplayMetrics dm = app.getResources().getDisplayMetrics();
-
-        Map<Integer, WidgetPrefs> prefsById = new HashMap<>();
-        Map<Integer, int[]> sizeById = new HashMap<>();
         Map<String, Set<String>> symbolsByRange = new java.util.LinkedHashMap<>();
         boolean needLegacyMarquee = false;
-
         List<Quote> cachedAll = QuoteCache.load(app);
 
-        // Phase 1: Immediate paint from cache (or clean standby bar) so UI responds instantly.
         for (int id : ids) {
             WidgetPrefs prefs = WidgetPrefs.load(app, id);
-            prefsById.put(id, prefs);
             int[] wh = sizePx(manager, id, dm);
-            sizeById.put(id, wh);
             WidgetPrefs.saveSize(app, id, wh[0], wh[1], dm.density);
 
             float offset = WidgetPrefs.offsetOf(app, id);
@@ -168,10 +197,14 @@ public class TelemetryWidgetProvider extends AppWidgetProvider {
         else if (needLegacyMarquee) MarqueeScheduler.start(app);
         else if (!MarqueeScheduler.anyActive(app)) MarqueeScheduler.stop(app);
 
-        // Phase 2: Deduplicated parallel network fetch per chart range.
-        if (symbolsByRange.isEmpty()) return;
+        return symbolsByRange;
+    }
+
+    private static void fetchAndPushFresh(
+            Context app, int[] ids, Map<String, Set<String>> symbolsByRange, int gen) {
         List<Quote> allFresh = new ArrayList<>();
         for (Map.Entry<String, Set<String>> entry : symbolsByRange.entrySet()) {
+            if (gen != REFRESH_GEN.get()) return;
             Set<String> syms = entry.getValue();
             if (syms.isEmpty()) continue;
             List<Quote> fetched = QuoteFetcher.fetch(syms.toArray(new String[0]), entry.getKey());
@@ -180,17 +213,22 @@ public class TelemetryWidgetProvider extends AppWidgetProvider {
                 allFresh.addAll(fetched);
             }
         }
+        if (gen != REFRESH_GEN.get()) return;
+
+        AppWidgetManager manager = AppWidgetManager.getInstance(app);
+        DisplayMetrics dm = app.getResources().getDisplayMetrics();
         List<Quote> latestAll = QuoteCache.load(app);
 
-        // Phase 3: Push fresh quotes & parallel-loaded logos to active widgets.
+        // Reload fresh WidgetPrefs for each widget so concurrent setting saves are never overwritten.
         for (int id : ids) {
-            WidgetPrefs prefs = prefsById.get(id);
-            if (prefs == null || prefs.isStandby()) continue;
-            int[] wh = sizeById.get(id);
-            if (wh == null) continue;
+            if (gen != REFRESH_GEN.get()) return;
+            WidgetPrefs prefs = WidgetPrefs.load(app, id);
+            if (prefs.isStandby()) continue;
+            int[] wh = sizePx(manager, id, dm);
             float offset = WidgetPrefs.offsetOf(app, id);
             PendingIntent cfgPi = activityPi(app, ConfigActivity.class, id, id);
             List<Quote> merged = QuoteCache.merge(prefs.activeTickers(), allFresh, latestAll, prefs.activeChartRange());
+            if (gen != REFRESH_GEN.get()) return;
             push(app, manager, id, wh[0], wh[1], dm.density, prefs, merged, cfgPi, true, offset);
         }
     }
@@ -224,14 +262,20 @@ public class TelemetryWidgetProvider extends AppWidgetProvider {
         push(app, manager, id, w, h, dm.density, prefs, cached, cfgPi, false, marqueeOffset);
 
         if (!network) return;
+        final int gen = REFRESH_GEN.get();
         final int fw = w;
         final int fh = h;
         final float density = dm.density;
         IO.execute(() -> {
             List<Quote> fresh = QuoteFetcher.fetch(active, range);
             if (!fresh.isEmpty()) QuoteCache.save(app, fresh);
-            List<Quote> merged = QuoteCache.merge(active, fresh, QuoteCache.load(app), range);
-            push(app, manager, id, fw, fh, density, prefs, merged, cfgPi, true, marqueeOffset);
+            if (gen != REFRESH_GEN.get()) return;
+            WidgetPrefs latestPrefs = WidgetPrefs.load(app, id);
+            if (latestPrefs.isStandby()) return;
+            List<Quote> merged = QuoteCache.merge(
+                    latestPrefs.activeTickers(), fresh, QuoteCache.load(app), latestPrefs.activeChartRange());
+            if (gen != REFRESH_GEN.get()) return;
+            push(app, manager, id, fw, fh, density, latestPrefs, merged, cfgPi, true, marqueeOffset);
         });
     }
 
@@ -251,7 +295,7 @@ public class TelemetryWidgetProvider extends AppWidgetProvider {
     private static PendingIntent activityPi(Context context, Class<?> cls, int widgetId, int request) {
         Intent i = new Intent(context, cls);
         i.putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId);
-        i.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        i.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         return PendingIntent.getActivity(
                 context, request, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }

@@ -82,4 +82,33 @@ public class WidgetPrefsTest {
         assertEquals(1, migrated.decimals);
         assertFalse(migrated.glassOn);
     }
+
+    @Test
+    public void sliderOpacityPreservesConfiguredValueWhenGlassIsOff() {
+        WidgetPrefs p = new WidgetPrefs();
+        p.glassOn = false;
+        p.opacityMode = "custom";
+        p.customOpacity = 0.35f;
+
+        assertEquals(0f, p.alpha(), 0.0001f);
+        assertEquals(35, p.sliderOpacityPct());
+
+        WidgetPrefs restored = WidgetPrefs.fromJson(p.toJson());
+        assertFalse(restored.glassOn);
+        assertEquals(0f, restored.alpha(), 0.0001f);
+        assertEquals(35, restored.sliderOpacityPct());
+
+        restored.glassOn = true;
+        assertEquals(0.35f, restored.alpha(), 0.0001f);
+    }
+
+    @Test
+    public void roundTripsShowLiveBadgeOption() {
+        WidgetPrefs p = new WidgetPrefs();
+        assertTrue(p.showLiveBadge);
+        p.showLiveBadge = false;
+
+        WidgetPrefs restored = WidgetPrefs.fromJson(p.toJson());
+        assertFalse(restored.showLiveBadge);
+    }
 }
