@@ -24,6 +24,9 @@ public final class WidgetPrefs {
     public static final String[] DEFAULT_GROUP_3 = {"^GSPC", "^IXIC", "^VIX", "KRW=X"};
     public static final String[] DEFAULT_GROUP_NAMES = {"개별주", "원자재·지표", "지수·환율"};
 
+    public static final String[] CHART_RANGES = {"1d", "5d", "1mo", "3mo", "6mo", "1y"};
+    public static final String[] CHART_RANGE_LABELS = {"1일", "5일", "1개월", "3개월", "6개월", "1년"};
+
     public int activeGroup = GROUP_1;
     public String[][] groupTickers = new String[][]{
             DEFAULT_GROUP_1.clone(),
@@ -31,6 +34,7 @@ public final class WidgetPrefs {
             DEFAULT_GROUP_3.clone()
     };
     public String[] groupNames = DEFAULT_GROUP_NAMES.clone();
+    public String[] groupChartRanges = new String[]{"1d", "1d", "1d"};
 
     /** Always kept in sync with {@link #activeTickers()}. */
     public String[] tickers = DEFAULT_GROUP_1.clone();
@@ -74,6 +78,37 @@ public final class WidgetPrefs {
         if (activeGroup < GROUP_1 || activeGroup > GROUP_COUNT) return new String[0];
         String[] list = groupTickers[activeGroup - 1];
         return list == null ? new String[0] : list;
+    }
+
+    public String activeChartRange() {
+        if (activeGroup < GROUP_1 || activeGroup > GROUP_COUNT) return "1d";
+        return chartRangeOfGroup(activeGroup);
+    }
+
+    public String chartRangeOfGroup(int group) {
+        if (group < GROUP_1 || group > GROUP_COUNT) return "1d";
+        return normalizeChartRange(groupChartRanges[group - 1]);
+    }
+
+    public void setGroupChartRange(int group, String range) {
+        if (group < GROUP_1 || group > GROUP_COUNT) return;
+        groupChartRanges[group - 1] = normalizeChartRange(range);
+    }
+
+    public static String normalizeChartRange(String range) {
+        if (range == null) return "1d";
+        for (String r : CHART_RANGES) {
+            if (r.equals(range)) return r;
+        }
+        return "1d";
+    }
+
+    public static String chartRangeLabel(String range) {
+        String norm = normalizeChartRange(range);
+        for (int i = 0; i < CHART_RANGES.length; i++) {
+            if (CHART_RANGES[i].equals(norm)) return CHART_RANGE_LABELS[i];
+        }
+        return "1일";
     }
 
     public String[] tickersOfGroup(int group) {
@@ -165,6 +200,13 @@ public final class WidgetPrefs {
                 }
             }
 
+            JSONArray rangesArr = o.optJSONArray("groupRanges");
+            if (rangesArr != null) {
+                for (int i = 0; i < GROUP_COUNT && i < rangesArr.length(); i++) {
+                    p.setGroupChartRange(i + 1, rangesArr.optString(i, "1d"));
+                }
+            }
+
             p.activeGroup = clampGroup(o.optInt("activeGroup", GROUP_1));
             p.syncActiveTickers();
 
@@ -220,6 +262,10 @@ public final class WidgetPrefs {
             JSONArray namesArr = new JSONArray();
             for (int i = 0; i < GROUP_COUNT; i++) namesArr.put(groupName(i + 1));
             o.put("groupNames", namesArr);
+
+            JSONArray rangesArr = new JSONArray();
+            for (int i = 0; i < GROUP_COUNT; i++) rangesArr.put(chartRangeOfGroup(i + 1));
+            o.put("groupRanges", rangesArr);
 
             JSONArray t = new JSONArray();
             for (String s : tickers) t.put(s);

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Minimal flat ingot bar -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M7,8.5L17,8.5L19,12.5L5,12.5Z" />
+    <path
+        android:fillColor="#D9E2EC"
+        android:pathData="M5,13.5L19,13.5L19.8,16.5L4.2,16.5Z" />
+</vector>

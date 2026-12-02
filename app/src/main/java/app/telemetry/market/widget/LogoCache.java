@@ -6,12 +6,14 @@ import android.graphics.BitmapFactory;
 import android.graphics.BitmapShader;
 import android.graphics.Canvas;
 import android.graphics.Color;
-import android.graphics.LinearGradient;
 import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Shader;
 import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
 import android.util.LruCache;
+
+import androidx.appcompat.content.res.AppCompatResources;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -35,14 +37,16 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
+import app.telemetry.market.R;
 import app.telemetry.market.quote.Instrument;
 import app.telemetry.market.quote.InstrumentCatalog;
 
 /**
- * Multi-tier logo & indicator icon cache:
- * 1. In-memory LruCache (fast, zero disk I/O on repeated previews/renders)
- * 2. Bespoke offline metallic/vector badges for commodities (Copper, Gold, Oil), FX, Yields, Indices, Crypto
- * 3. Sanitized disk cache + negative 404 cache for equities downloaded in parallel
+ * Multi-tier icon & logo cache:
+ * - Equities: real company logos via FMP CDN (cached in LruCache + disk)
+ * - Crypto (*-USD): real coin icons via cryptocurrency-icons CDN (cached in LruCache + disk)
+ * - Commodities, FX, Yields, Indices: standard Android Vector Drawables (res/drawable/ic_ind_*.xml)
+ *   rendered on clean, flat matte circles without hardcoded Canvas clip-art.
  */
 public final class LogoCache {
     private static final long DISK_TTL_MS = 7L * 24 * 3600 * 1000L;
@@ -81,10 +85,10 @@ public final class LogoCache {
 
         Instrument inst = InstrumentCatalog.of(canonical);
 
-        // Commodities, FX, Yields, Indices, Crypto, and non-US equities get bespoke vector pictograms
-        // immediately without wasting HTTP round-trips against a US-equity logo host.
-        if (inst.isIndicator() || canonical.contains(".") || canonical.contains("=") || canonical.startsWith("^")) {
-            Bitmap badge = IndicatorIconRenderer.render(inst, size);
+        // Non-crypto indicators (commodities, FX, yields, indices) use clean Android Vector Drawables.
+        boolean isCrypto = inst.assetClass == Instrument.AssetClass.CRYPTO && canonical.endsWith("-USD");
+        if (!isCrypto && (inst.isIndicator() || canonical.contains(".") || canonical.contains("=") || canonical.startsWith("^"))) {
+            Bitmap badge = renderVectorIcon(ctx, inst, size);
             MEM.put(cacheKey, badge);
             return badge;
         }
@@ -98,21 +102,26 @@ public final class LogoCache {
             raw = BitmapFactory.decodeFile(file.getAbsolutePath());
         }
         if (raw == null && network && !isRecentlyMissed(canonical)) {
-            raw = download(canonical, file);
+            String url = isCrypto ? cryptoIconUrl(canonical) : equityIconUrl(canonical);
+            raw = download(url, file);
             if (raw == null) {
                 NEGATIVE_CACHE.put(canonical, System.currentTimeMillis());
             }
         }
 
-        Bitmap out = raw != null ? circle(raw, size) : letter(canonical, size);
-        if (raw != null && raw != out) raw.recycle();
+        Bitmap out;
+        if (raw != null) {
+            out = circle(raw, size);
+            if (raw != out) raw.recycle();
+        } else if (isCrypto) {
+            out = renderVectorIcon(ctx, inst, size);
+        } else {
+            out = letter(canonical, size);
+        }
         MEM.put(cacheKey, out);
         return out;
     }
 
-    /**
-     * Fetches logos for multiple symbols in parallel and returns a symbol -> Bitmap map.
-     */
     public static Map<String, Bitmap> prefetch(Context ctx, Collection<String> symbols, int sizePx, boolean network) {
         Map<String, Bitmap> result = new LinkedHashMap<>();
         if (ctx == null || symbols == null || symbols.isEmpty()) return result;
@@ -152,6 +161,89 @@ public final class LogoCache {
         return result;
     }
 
+    private static String equityIconUrl(String symbol) {
+        try {
+            return "https://financialmodelingprep.com/image-stock/"
+                    + URLEncoder.encode(symbol, StandardCharsets.UTF_8.name()) + ".png";
+        } catch (Exception e) {
+            return "https://financialmodelingprep.com/image-stock/" + symbol + ".png";
+        }
+    }
+
+    private static String cryptoIconUrl(String canonical) {
+        String coin = canonical.substring(0, canonical.length() - 4).toLowerCase(Locale.US);
+        return "https://cdn.jsdelivr.net/gh/spothq/cryptocurrency-icons@master/128/color/" + coin + ".png";
+    }
+
+    private static int vectorResFor(Instrument inst) {
+        if (inst == null) return R.drawable.ic_ind_index;
+        String s = inst.yahooSymbol == null ? "" : inst.yahooSymbol.toUpperCase(Locale.US);
+        if (inst.assetClass == Instrument.AssetClass.FX) return R.drawable.ic_ind_fx;
+        if (inst.assetClass == Instrument.AssetClass.YIELD) return R.drawable.ic_ind_yield;
+        if (inst.assetClass == Instrument.AssetClass.CRYPTO) return R.drawable.ic_ind_crypto;
+        if ("DX-Y.NYB".equals(s)) return R.drawable.ic_ind_dollar;
+        if ("^VIX".equals(s)) return R.drawable.ic_ind_vix;
+        if ("CL=F".equals(s) || "BZ=F".equals(s)) return R.drawable.ic_ind_oil;
+        if ("NG=F".equals(s)) return R.drawable.ic_ind_gas;
+        if (inst.assetClass == Instrument.AssetClass.COMMODITY && !"ES=F".equals(s) && !"NQ=F".equals(s)) {
+            return R.drawable.ic_ind_metal;
+        }
+        return R.drawable.ic_ind_index;
+    }
+
+    private static int matteColorFor(Instrument inst) {
+        if (inst == null) return Color.rgb(66, 78, 92);
+        String s = inst.yahooSymbol == null ? "" : inst.yahooSymbol.toUpperCase(Locale.US);
+        if ("HG=F".equals(s)) return Color.rgb(168, 93, 56);      // matte copper terracotta
+        if ("GC=F".equals(s)) return Color.rgb(166, 137, 54);     // matte warm gold
+        if ("SI=F".equals(s)) return Color.rgb(112, 125, 139);    // matte silver slate
+        if ("CL=F".equals(s) || "BZ=F".equals(s)) return Color.rgb(44, 54, 66); // matte crude charcoal
+        if ("NG=F".equals(s)) return Color.rgb(42, 108, 148);     // matte gas blue
+        if ("DX-Y.NYB".equals(s)) return Color.rgb(38, 86, 78);   // matte dollar green-slate
+        if ("^VIX".equals(s)) return Color.rgb(122, 52, 58);      // matte muted crimson
+        switch (inst.assetClass) {
+            case FX:
+                return Color.rgb(45, 76, 118);                    // matte FX navy
+            case YIELD:
+                return Color.rgb(78, 62, 114);                    // matte treasury plum
+            case COMMODITY:
+                return Color.rgb(142, 94, 54);
+            case CRYPTO:
+                return Color.rgb(186, 118, 36);
+            case INDEX:
+            default:
+                return Color.rgb(46, 80, 106);                    // matte steel blue
+        }
+    }
+
+    /**
+     * Renders a crisp flat Android Vector Drawable centered on a calm matte circle.
+     */
+    private static Bitmap renderVectorIcon(Context ctx, Instrument inst, int size) {
+        Bitmap out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(out);
+        float r = size / 2f;
+
+        Paint bg = new Paint(Paint.ANTI_ALIAS_FLAG);
+        bg.setColor(matteColorFor(inst));
+        c.drawCircle(r, r, r - 1f, bg);
+
+        Paint ring = new Paint(Paint.ANTI_ALIAS_FLAG);
+        ring.setStyle(Paint.Style.STROKE);
+        ring.setColor(Color.argb(45, 255, 255, 255));
+        ring.setStrokeWidth(Math.max(1f, size * 0.028f));
+        c.drawCircle(r, r, r - ring.getStrokeWidth(), ring);
+
+        Drawable d = AppCompatResources.getDrawable(ctx.getApplicationContext(), vectorResFor(inst));
+        if (d != null) {
+            Drawable copy = d.mutate();
+            int pad = Math.round(size * 0.19f);
+            copy.setBounds(pad, pad, size - pad, size - pad);
+            copy.draw(c);
+        }
+        return out;
+    }
+
     private static boolean isRecentlyMissed(String canonical) {
         Long ts = NEGATIVE_CACHE.get(canonical);
         if (ts == null) return false;
@@ -173,15 +265,14 @@ public final class LogoCache {
         return sb.toString();
     }
 
-    private static Bitmap download(String symbol, File dest) {
+    private static Bitmap download(String urlStr, File dest) {
         HttpURLConnection conn = null;
         try {
-            String enc = URLEncoder.encode(symbol, StandardCharsets.UTF_8.name());
-            URL url = new URL("https://financialmodelingprep.com/image-stock/" + enc + ".png");
+            URL url = new URL(urlStr);
             conn = (HttpURLConnection) url.openConnection();
             conn.setConnectTimeout(4500);
             conn.setReadTimeout(4500);
-            conn.setRequestProperty("User-Agent", "MarketTelemetry/2.1");
+            conn.setRequestProperty("User-Agent", "MarketTelemetry/2.2");
             if (conn.getResponseCode() != 200) return null;
             try (InputStream in = conn.getInputStream()) {
                 Bitmap bmp = BitmapFactory.decodeStream(in);
@@ -210,7 +301,11 @@ public final class LogoCache {
         shader.setLocalMatrix(m);
         p.setShader(shader);
         c.drawCircle(size / 2f, size / 2f, size / 2f - 1f, p);
-        drawRing(c, size, Color.argb(42, 255, 255, 255));
+        Paint ring = new Paint(Paint.ANTI_ALIAS_FLAG);
+        ring.setStyle(Paint.Style.STROKE);
+        ring.setColor(Color.argb(38, 255, 255, 255));
+        ring.setStrokeWidth(Math.max(1f, size * 0.025f));
+        c.drawCircle(size / 2f, size / 2f, size / 2f - ring.getStrokeWidth(), ring);
         return out;
     }
 
@@ -218,17 +313,15 @@ public final class LogoCache {
         Bitmap out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(out);
         float r = size / 2f;
-        int base = tint(symbol);
         Paint bg = new Paint(Paint.ANTI_ALIAS_FLAG);
-        bg.setShader(new LinearGradient(0, 0, size, size, lighten(base, 0.16f), darken(base, 0.16f), Shader.TileMode.CLAMP));
+        bg.setColor(tint(symbol));
         c.drawCircle(r, r, r - 1f, bg);
-        drawRing(c, size, Color.argb(46, 255, 255, 255));
 
         Paint t = new Paint(Paint.ANTI_ALIAS_FLAG);
         t.setColor(Color.WHITE);
         t.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         t.setTextAlign(Paint.Align.CENTER);
-        t.setTextSize(size * 0.46f);
+        t.setTextSize(size * 0.45f);
         String mark = symbol.startsWith("^") && symbol.length() > 1
                 ? symbol.substring(1, 2)
                 : (symbol.isEmpty() ? "?" : symbol.substring(0, 1));
@@ -236,28 +329,6 @@ public final class LogoCache {
         float cy = r - (fm.ascent + fm.descent) / 2f;
         c.drawText(mark, r, cy, t);
         return out;
-    }
-
-    private static void drawRing(Canvas c, int size, int color) {
-        Paint ring = new Paint(Paint.ANTI_ALIAS_FLAG);
-        ring.setStyle(Paint.Style.STROKE);
-        ring.setColor(color);
-        ring.setStrokeWidth(Math.max(1.2f, size * 0.03f));
-        c.drawCircle(size / 2f, size / 2f, size / 2f - ring.getStrokeWidth(), ring);
-    }
-
-    private static int lighten(int color, float amount) {
-        int r = Math.min(255, Math.round(Color.red(color) + (255 - Color.red(color)) * amount));
-        int g = Math.min(255, Math.round(Color.green(color) + (255 - Color.green(color)) * amount));
-        int b = Math.min(255, Math.round(Color.blue(color) + (255 - Color.blue(color)) * amount));
-        return Color.rgb(r, g, b);
-    }
-
-    private static int darken(int color, float amount) {
-        int r = Math.max(0, Math.round(Color.red(color) * (1f - amount)));
-        int g = Math.max(0, Math.round(Color.green(color) * (1f - amount)));
-        int b = Math.max(0, Math.round(Color.blue(color) * (1f - amount)));
-        return Color.rgb(r, g, b);
     }
 
     private static int tint(String symbol) {
@@ -268,21 +339,21 @@ public final class LogoCache {
             case "META":
                 return Color.rgb(6, 104, 225);
             case "AMZN":
-                return Color.rgb(255, 153, 0);
+                return Color.rgb(218, 132, 18);
             case "UNH":
-                return Color.rgb(0, 38, 119);
+                return Color.rgb(24, 58, 128);
             case "AAPL":
-                return Color.rgb(142, 150, 156);
+                return Color.rgb(122, 130, 138);
             case "MSFT":
-                return Color.rgb(0, 164, 239);
+                return Color.rgb(16, 134, 198);
             case "NVDA":
-                return Color.rgb(118, 185, 0);
+                return Color.rgb(98, 156, 22);
             case "TSLA":
-                return Color.rgb(232, 33, 39);
+                return Color.rgb(196, 42, 46);
             case "NFLX":
-                return Color.rgb(229, 9, 20);
+                return Color.rgb(196, 24, 32);
             default:
-                return Color.rgb(100, 116, 139);
+                return Color.rgb(86, 98, 112);
         }
     }
 }

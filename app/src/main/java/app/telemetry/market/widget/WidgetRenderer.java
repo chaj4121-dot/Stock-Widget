@@ -5,7 +5,6 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
-import android.graphics.Path;
 import android.graphics.RectF;
 import android.graphics.Shader;
 
@@ -396,7 +395,8 @@ public final class WidgetRenderer {
 
         float cursor = y + Math.max(logoSize, symbolPx) + 3f * dp;
         if (spark && q != null && q.spark != null && q.spark.length > 1) {
-            SparklineDrawer.draw(c, q.spark, bx, cursor, Math.min(w, Math.max(block, w * 0.75f)), sparkH, tone, dark, prefs.textHalo);
+            SparklineDrawer.draw(c, q.spark, bx, cursor, Math.min(w, Math.max(block, w * 0.75f)), sparkH,
+                    q.isSparkUp() ? upC : downC, dark, prefs.textHalo);
             cursor += sparkH + 2f * dp;
         }
         TextInk.draw(c, priceTxt, bx, cursor + pricePx, price);
@@ -442,7 +442,7 @@ public final class WidgetRenderer {
         if (hasSpark) {
             cx += gap;
             SparklineDrawer.draw(c, q.spark, cx, yBase - sparkH * 0.84f, sparkW, sparkH,
-                    up ? upC : downC, dark, prefs.textHalo);
+                    q.isSparkUp() ? upC : downC, dark, prefs.textHalo);
         }
     }
 
@@ -518,7 +518,7 @@ public final class WidgetRenderer {
                 if (hasSpark) {
                     cx += 8f * dp;
                     SparklineDrawer.draw(c, q.spark, cx, baseline - sparkH * 0.86f, sparkW, sparkH,
-                            up ? upC : downC, dark, prefs.textHalo);
+                            q.isSparkUp() ? upC : downC, dark, prefs.textHalo);
                     cx += sparkW;
                 }
                 cx += segPad;

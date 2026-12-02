@@ -29,7 +29,7 @@ public final class QuoteFetcher {
     private static final int READ_TIMEOUT_MS = 6000;
     private static final int MAX_BODY_CHARS = 512 * 1024;
 
-    private static final ExecutorService POOL = Executors.newFixedThreadPool(5, r -> {
+    private static final ExecutorService POOL = Executors.newFixedThreadPool(6, r -> {
         Thread t = new Thread(r, "quote-fetch");
         t.setDaemon(true);
         return t;
@@ -37,13 +37,17 @@ public final class QuoteFetcher {
 
     private QuoteFetcher() {}
 
-    /**
-     * Fetches quotes for all given symbols concurrently with per-symbol tiered fallback:
-     * Pass 1: query1 (1m / 1d)
-     * Pass 2: failed symbols only -> query2 (1m / 1d)
-     * Pass 3: still-failed symbols only -> query1 (5m / 5d)
-     */
     public static List<Quote> fetch(String[] symbols) {
+        return fetch(symbols, "1d");
+    }
+
+    /**
+     * Fetches live quotes for all symbols concurrently.
+     * When {@code chartRange} is not "1d" (e.g. "5d", "1mo", "3mo", "6mo", "1y"),
+     * fetches the multi-period sparkline curve in parallel while preserving exact
+     * live price, session, and daily % change from the 1d endpoint.
+     */
+    public static List<Quote> fetch(String[] symbols, String chartRange) {
         if (symbols == null || symbols.length == 0) return new ArrayList<>();
         Set<String> unique = new LinkedHashSet<>();
         for (String raw : symbols) {
@@ -52,17 +56,32 @@ public final class QuoteFetcher {
         }
         if (unique.isEmpty()) return new ArrayList<>();
 
+        String range = normalizeRange(chartRange);
         Map<String, Quote> collected = new LinkedHashMap<>();
         List<String> pending = new ArrayList<>(unique);
 
         pending = fetchBatch(pending, HOST_PRIMARY, "1m", "1d", collected);
         if (!pending.isEmpty()) {
-            sleep(200);
+            sleep(180);
             pending = fetchBatch(pending, HOST_SECONDARY, "1m", "1d", collected);
         }
         if (!pending.isEmpty()) {
-            sleep(200);
+            sleep(180);
             fetchBatch(pending, HOST_PRIMARY, "5m", "5d", collected);
+        }
+
+        // Overlay multi-period sparklines concurrently when user selected 5d / 1mo / 3mo / 6mo / 1y.
+        if (!"1d".equals(range) && !collected.isEmpty()) {
+            String interval = intervalForRange(range);
+            List<String> syms = new ArrayList<>(collected.keySet());
+            Map<String, float[]> sparks = fetchSparkBatch(syms, interval, range);
+            for (String sym : syms) {
+                Quote q = collected.get(sym);
+                float[] sp = sparks.get(sym);
+                if (q != null && sp != null && sp.length >= 2) {
+                    collected.put(sym, q.withSpark(sp, range));
+                }
+            }
         }
 
         List<Quote> ordered = new ArrayList<>(collected.size());
@@ -71,6 +90,72 @@ public final class QuoteFetcher {
             if (q != null && q.isValid()) ordered.add(q);
         }
         return ordered;
+    }
+
+    public static String normalizeRange(String range) {
+        if (range == null) return "1d";
+        switch (range) {
+            case "5d":
+            case "1mo":
+            case "3mo":
+            case "6mo":
+            case "1y":
+                return range;
+            default:
+                return "1d";
+        }
+    }
+
+    public static String intervalForRange(String range) {
+        switch (normalizeRange(range)) {
+            case "5d":
+                return "15m";
+            case "1mo":
+            case "3mo":
+            case "6mo":
+                return "1d";
+            case "1y":
+                return "1wk";
+            default:
+                return "1m";
+        }
+    }
+
+    private static Map<String, float[]> fetchSparkBatch(List<String> symbols, String interval, String range) {
+        Map<String, float[]> out = new LinkedHashMap<>();
+        List<Callable<float[]>> tasks = new ArrayList<>(symbols.size());
+        for (String sym : symbols) {
+            tasks.add(() -> {
+                float[] sp = safeFetchSpark(sym, HOST_PRIMARY, interval, range);
+                if (sp.length < 2) sp = safeFetchSpark(sym, HOST_SECONDARY, interval, range);
+                return sp;
+            });
+        }
+        try {
+            List<Future<float[]>> futures = POOL.invokeAll(tasks, 12, TimeUnit.SECONDS);
+            for (int i = 0; i < symbols.size(); i++) {
+                try {
+                    Future<float[]> f = futures.get(i);
+                    if (f.isDone() && !f.isCancelled()) {
+                        float[] sp = f.get();
+                        if (sp != null && sp.length >= 2) out.put(symbols.get(i), sp);
+                    }
+                } catch (Exception ignored) {
+                }
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        return out;
+    }
+
+    private static float[] safeFetchSpark(String symbol, String host, String interval, String range) {
+        try {
+            String body = httpGetChart(symbol, host, interval, range, false);
+            return body == null ? new float[0] : QuoteParser.parseSparkOnly(body);
+        } catch (Exception ignored) {
+            return new float[0];
+        }
     }
 
     private static List<String> fetchBatch(
@@ -116,16 +201,20 @@ public final class QuoteFetcher {
 
     private static Quote safeFetchOne(String symbol, String host, String interval, String range) {
         try {
-            return fetchOne(symbol, host, interval, range);
+            String body = httpGetChart(symbol, host, interval, range, true);
+            if (body == null) return null;
+            return QuoteParser.parseChartResponse(symbol, body, System.currentTimeMillis() / 1000L);
         } catch (Exception ignored) {
             return null;
         }
     }
 
-    private static Quote fetchOne(String symbol, String host, String interval, String range) throws Exception {
+    private static String httpGetChart(
+            String symbol, String host, String interval, String range, boolean includePrePost) throws Exception {
         String path = host + "/v8/finance/chart/"
                 + URLEncoder.encode(symbol, "UTF-8")
-                + "?interval=" + interval + "&range=" + range + "&includePrePost=true";
+                + "?interval=" + interval + "&range=" + range
+                + (includePrePost ? "&includePrePost=true" : "");
         HttpURLConnection conn = (HttpURLConnection) new URL(path).openConnection();
         try {
             conn.setRequestProperty("User-Agent", UA);
@@ -138,8 +227,7 @@ public final class QuoteFetcher {
                 drainQuietly(conn.getErrorStream());
                 return null;
             }
-            String body = readBody(conn);
-            return QuoteParser.parseChartResponse(symbol, body, System.currentTimeMillis() / 1000L);
+            return readBody(conn);
         } finally {
             conn.disconnect();
         }
@@ -180,9 +268,6 @@ public final class QuoteFetcher {
         }
     }
 
-    /**
-     * Returns whether US cash + extended equities sessions (Mon–Fri 04:00–20:00 ET) are closed.
-     */
     public static boolean isClosedSession() {
         return SessionClock.isClosedUsCashAndExtended();
     }
@@ -191,11 +276,6 @@ public final class QuoteFetcher {
         return SessionClock.isClosedUsCashAndExtended(epochMs);
     }
 
-    /**
-     * Decides whether the daily move indicator should be displayed for a specific quote.
-     * Uses asset-class-aware market hours so Copper, Gold, Oil, FX, and Crypto show live
-     * moves outside US equity cash hours.
-     */
     public static boolean isMoveVisible(Quote q, String symbol, boolean hideMoveWhenClosed) {
         if (q == null || !q.isValid()) return false;
         if (!hideMoveWhenClosed) return true;

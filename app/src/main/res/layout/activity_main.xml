@@ -60,7 +60,7 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="10dp"
         android:lineSpacingMultiplier="1.3"
-        android:text="홈 화면 위젯에 표시할 모드를 바로 전환할 수 있습니다. (관망 모드 / 그룹 1~3)"
+        android:text="G1 · 개별주"
         android:textColor="@color/steel"
         android:textSize="12sp" />
 
@@ -78,7 +78,7 @@
             android:layout_weight="1"
             android:background="@drawable/bg_tab_idle"
             android:gravity="center"
-            android:text="미사용\n(관망)"
+            android:text="미사용\n관망"
             android:textColor="@color/steel"
             android:textSize="11sp"
             android:textStyle="bold" />
@@ -92,7 +92,7 @@
             android:background="@drawable/bg_tab_active"
             android:gravity="center"
             android:text="그룹 1\n개별주"
-            android:textColor="@color/cyan"
+            android:textColor="@color/paper"
             android:textSize="11sp"
             android:textStyle="bold" />
 

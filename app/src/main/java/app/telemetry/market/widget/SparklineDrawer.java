@@ -9,11 +9,11 @@ import android.graphics.Path;
 import android.graphics.Shader;
 
 /**
- * Renders high-contrast intraday mini sparklines with:
- * - subtle open-price dashed baseline
- * - soft translucent area gradient fill under the curve
- * - optional dark/light contrast halo so lines stay crisp over bright photo wallpapers
- * - glowing latest-price endpoint dot
+ * Renders clean, understated financial sparklines:
+ * - thin dotted start-of-period reference line
+ * - subtle low-alpha area wash
+ * - crisp anti-aliased line with optional contrast outline for bright wallpapers
+ * - small solid endpoint dot (no neon glow)
  */
 public final class SparklineDrawer {
     private SparklineDrawer() {}
@@ -36,13 +36,13 @@ public final class SparklineDrawer {
         float innerH = Math.max(2f, h - padY * 2f);
         float bottomY = y + h;
 
-        // Faint dashed reference line at opening price (values[0])
+        // Subtle dotted reference line at period start (values[0])
         float openY = y + padY + innerH * (1f - (values[0] - min) / span);
         Paint base = new Paint(Paint.ANTI_ALIAS_FLAG);
         base.setStyle(Paint.Style.STROKE);
-        base.setStrokeWidth(Math.max(1f, h * 0.045f));
-        base.setColor(darkText ? Color.argb(65, 18, 26, 34) : Color.argb(85, 255, 255, 255));
-        base.setPathEffect(new DashPathEffect(new float[]{Math.max(3f, w * 0.05f), Math.max(3f, w * 0.05f)}, 0f));
+        base.setStrokeWidth(Math.max(1f, h * 0.04f));
+        base.setColor(darkText ? Color.argb(48, 18, 26, 34) : Color.argb(56, 255, 255, 255));
+        base.setPathEffect(new DashPathEffect(new float[]{Math.max(2.5f, w * 0.045f), Math.max(2.5f, w * 0.045f)}, 0f));
         c.drawLine(x, openY, x + w, openY, base);
 
         Path linePath = new Path();
@@ -67,28 +67,26 @@ public final class SparklineDrawer {
         areaPath.lineTo(lastX, bottomY);
         areaPath.close();
 
-        // Soft vertical translucent area fill
+        // Restrained translucent area wash
         Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
         fill.setStyle(Paint.Style.FILL);
-        int topFill = Color.argb(darkText ? 68 : 82, Color.red(lineColor), Color.green(lineColor), Color.blue(lineColor));
+        int topFill = Color.argb(darkText ? 34 : 38, Color.red(lineColor), Color.green(lineColor), Color.blue(lineColor));
         int botFill = Color.argb(0, Color.red(lineColor), Color.green(lineColor), Color.blue(lineColor));
         fill.setShader(new LinearGradient(0f, y, 0f, bottomY, topFill, botFill, Shader.TileMode.CLAMP));
         c.drawPath(areaPath, fill);
 
-        float strokeW = Math.max(2.0f, h * 0.11f);
+        float strokeW = Math.max(1.8f, h * 0.095f);
 
-        // Contrast halo behind trend line so it never disappears on bright clouds or dark steel
         if (halo) {
             Paint back = new Paint(Paint.ANTI_ALIAS_FLAG);
             back.setStyle(Paint.Style.STROKE);
-            back.setStrokeWidth(strokeW + Math.max(2.2f, h * 0.09f));
+            back.setStrokeWidth(strokeW + Math.max(1.6f, h * 0.065f));
             back.setStrokeJoin(Paint.Join.ROUND);
             back.setStrokeCap(Paint.Cap.ROUND);
-            back.setColor(darkText ? Color.argb(150, 255, 255, 255) : Color.argb(155, 0, 0, 0));
+            back.setColor(darkText ? Color.argb(120, 255, 255, 255) : Color.argb(125, 0, 0, 0));
             c.drawPath(linePath, back);
         }
 
-        // Crisp main trend curve
         Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
         stroke.setStyle(Paint.Style.STROKE);
         stroke.setStrokeWidth(strokeW);
@@ -97,12 +95,8 @@ public final class SparklineDrawer {
         stroke.setColor(lineColor);
         c.drawPath(linePath, stroke);
 
-        // Glowing endpoint pulse dot
-        float dotR = Math.max(2.2f, strokeW * 1.05f);
-        Paint dotGlow = new Paint(Paint.ANTI_ALIAS_FLAG);
-        dotGlow.setColor(Color.argb(115, Color.red(lineColor), Color.green(lineColor), Color.blue(lineColor)));
-        c.drawCircle(lastX, lastY, dotR * 1.9f, dotGlow);
-
+        // Clean small solid endpoint dot (no glow aura)
+        float dotR = Math.max(1.8f, strokeW * 0.85f);
         Paint dot = new Paint(Paint.ANTI_ALIAS_FLAG);
         dot.setColor(lineColor);
         c.drawCircle(lastX, lastY, dotR, dot);

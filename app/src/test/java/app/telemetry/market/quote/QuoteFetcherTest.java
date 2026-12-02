@@ -75,4 +75,20 @@ public class QuoteFetcherTest {
         assertNull(QuoteParser.parseChartResponse("HG=F", "", 0L));
         assertNull(QuoteParser.parseChartResponse("HG=F", "{\"chart\":{\"result\":[]}}", 0L));
     }
+
+    @Test
+    public void parsesMultiRangeSparkOnlyAndTracksPeriodTrend() {
+        String sixMonthJson = "{\"chart\":{\"result\":[{\"indicators\":{\"quote\":[{\"close\":[4.1,4.5,5.2,5.6]}]}}]}}";
+        float[] sp = QuoteParser.parseSparkOnly(sixMonthJson);
+        assertEquals(4, sp.length);
+        assertEquals(4.1f, sp[0], 0.001f);
+        assertEquals(5.6f, sp[3], 0.001f);
+
+        // Even if today's daily change is slightly negative (-0.5%), a rising 6mo curve is up.
+        Quote live = new Quote("HG=F", "Copper", 5.6, -0.5, new float[]{5.65f, 5.6f}, "REGULAR");
+        Quote withSixMo = live.withSpark(sp, "6mo");
+        assertEquals("6mo", withSixMo.sparkRange);
+        org.junit.Assert.assertTrue(withSixMo.isSparkUp());
+        org.junit.Assert.assertFalse(live.isSparkUp());
+    }
 }

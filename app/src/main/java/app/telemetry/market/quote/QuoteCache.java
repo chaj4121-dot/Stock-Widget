@@ -13,12 +13,11 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * Persistent + in-memory quote cache keyed by canonical symbol.
- * Saving quotes for one widget or group merges into the cache instead of wiping
- * cached quotes belonging to other groups or widgets.
+ * Persistent + in-memory quote cache keyed by (canonical symbol, sparkRange).
+ * Saving quotes for one widget/group/range merges into the cache without wiping others.
  */
 public final class QuoteCache {
-    private static final int MAX_ENTRIES = 64;
+    private static final int MAX_ENTRIES = 96;
     private static final long MAX_AGE_MS = 7L * 24 * 3600 * 1000L;
 
     private static final Object LOCK = new Object();
@@ -38,14 +37,13 @@ public final class QuoteCache {
             boolean changed = false;
             for (Quote q : quotes) {
                 if (q == null || !q.isValid()) continue;
-                String key = canonicalKey(q.symbol);
+                String key = cacheKey(q.symbol, q.sparkRange);
                 if (key.isEmpty()) continue;
                 store.put(key, q);
                 changed = true;
             }
             if (!changed) return;
 
-            // Prune very old entries and enforce bounded size.
             List<Map.Entry<String, Quote>> entries = new ArrayList<>(store.entrySet());
             entries.removeIf(e -> e.getValue().updatedAtMs > 0 && now - e.getValue().updatedAtMs > MAX_AGE_MS);
             if (entries.size() > MAX_ENTRIES) {
@@ -67,20 +65,41 @@ public final class QuoteCache {
     }
 
     public static List<Quote> merge(String[] tickers, List<Quote> fresh, List<Quote> cached) {
+        return merge(tickers, fresh, cached, "1d");
+    }
+
+    public static List<Quote> merge(String[] tickers, List<Quote> fresh, List<Quote> cached, String desiredRange) {
         List<Quote> out = new ArrayList<>();
         if (tickers == null) return out;
-        Map<String, Quote> freshMap = indexBySymbol(fresh);
-        Map<String, Quote> cachedMap = indexBySymbol(cached);
+        String range = QuoteFetcher.normalizeRange(desiredRange);
+        Map<String, Quote> freshExact = indexByKey(fresh);
+        Map<String, Quote> cachedExact = indexByKey(cached);
+        Map<String, Quote> freshAny = indexBySymbol(fresh);
+        Map<String, Quote> cachedAny = indexBySymbol(cached);
+
         for (String raw : tickers) {
             if (raw == null || raw.trim().isEmpty()) continue;
-            String symbol = canonicalKey(raw);
+            String symbol = canonicalSymbol(raw);
             if (symbol.isEmpty()) continue;
-            Quote hit = freshMap.get(symbol);
-            if (hit == null || !hit.isValid()) hit = cachedMap.get(symbol);
+            String exact = symbol + "|" + range;
+            Quote hit = freshExact.get(exact);
+            if (hit == null || !hit.isValid()) hit = cachedExact.get(exact);
+            if (hit == null || !hit.isValid()) hit = freshAny.get(symbol);
+            if (hit == null || !hit.isValid()) hit = cachedAny.get(symbol);
             if (hit != null && hit.isValid()) out.add(hit);
             else out.add(new Quote(symbol, InstrumentCatalog.friendlyName(symbol), 0, 0, new float[0], "CLOSED"));
         }
         return out;
+    }
+
+    private static Map<String, Quote> indexByKey(List<Quote> list) {
+        Map<String, Quote> map = new LinkedHashMap<>();
+        if (list == null) return map;
+        for (Quote q : list) {
+            if (q == null || q.symbol == null) continue;
+            map.put(cacheKey(q.symbol, q.sparkRange), q);
+        }
+        return map;
     }
 
     private static Map<String, Quote> indexBySymbol(List<Quote> list) {
@@ -88,12 +107,22 @@ public final class QuoteCache {
         if (list == null) return map;
         for (Quote q : list) {
             if (q == null || q.symbol == null) continue;
-            map.put(canonicalKey(q.symbol), q);
+            String sym = canonicalSymbol(q.symbol);
+            Quote prev = map.get(sym);
+            if (prev == null || q.updatedAtMs >= prev.updatedAtMs) {
+                map.put(sym, q);
+            }
         }
         return map;
     }
 
-    private static String canonicalKey(String raw) {
+    private static String cacheKey(String raw, String range) {
+        String sym = canonicalSymbol(raw);
+        if (sym.isEmpty()) return "";
+        return sym + "|" + QuoteFetcher.normalizeRange(range);
+    }
+
+    private static String canonicalSymbol(String raw) {
         String resolved = InstrumentCatalog.resolveSymbol(raw);
         if (resolved != null) return resolved;
         return raw == null ? "" : raw.trim().toUpperCase(Locale.US);
@@ -112,14 +141,16 @@ public final class QuoteCache {
                     JSONArray spark = o.optJSONArray("spark");
                     float[] s = new float[spark == null ? 0 : spark.length()];
                     for (int j = 0; j < s.length; j++) s[j] = (float) spark.optDouble(j, 0);
-                    String sym = canonicalKey(o.optString("symbol"));
+                    String sym = canonicalSymbol(o.optString("symbol"));
                     if (sym.isEmpty()) continue;
+                    String range = QuoteFetcher.normalizeRange(o.optString("sparkRange", "1d"));
                     Quote q = new Quote(
                             sym,
                             o.optString("name", sym),
                             o.optDouble("price", 0),
                             o.optDouble("changePct", 0),
                             s,
+                            range,
                             o.optString("session", "REGULAR"),
                             o.optDouble("weekHigh", 0),
                             o.optDouble("weekLow", 0),
@@ -127,7 +158,7 @@ public final class QuoteCache {
                             o.optString("instrumentType", ""),
                             o.optLong("updatedAtMs", 0L)
                     );
-                    if (q.isValid()) out.put(sym, q);
+                    if (q.isValid()) out.put(sym + "|" + range, q);
                 }
             } catch (Exception ignored) {
             }
@@ -146,6 +177,7 @@ public final class QuoteCache {
                 o.put("name", q.name);
                 o.put("price", q.price);
                 o.put("changePct", q.changePct);
+                o.put("sparkRange", q.sparkRange);
                 o.put("session", q.session);
                 JSONArray spark = new JSONArray();
                 if (q.spark != null) {

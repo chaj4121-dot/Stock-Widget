@@ -218,7 +218,8 @@ public final class TapeComposer {
         if (sparkW > 0f && q != null && q.spark != null && q.spark.length > 1) {
             x += 8f * dp;
             float sparkTop = baseline - sparkH * 0.86f;
-            SparklineDrawer.draw(c, q.spark, x, sparkTop, sparkW, sparkH, up ? upC : downC, dark, halo);
+            SparklineDrawer.draw(c, q.spark, x, sparkTop, sparkW, sparkH,
+                    q.isSparkUp() ? upC : downC, dark, halo);
             x += sparkW;
         }
         return x + 26f * dp;

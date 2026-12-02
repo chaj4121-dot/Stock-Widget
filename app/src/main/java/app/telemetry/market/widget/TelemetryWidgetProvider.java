@@ -137,7 +137,7 @@ public class TelemetryWidgetProvider extends AppWidgetProvider {
 
         Map<Integer, WidgetPrefs> prefsById = new HashMap<>();
         Map<Integer, int[]> sizeById = new HashMap<>();
-        Set<String> allActiveSymbols = new LinkedHashSet<>();
+        Map<String, Set<String>> symbolsByRange = new java.util.LinkedHashMap<>();
         boolean needLegacyMarquee = false;
 
         List<Quote> cachedAll = QuoteCache.load(app);
@@ -156,9 +156,10 @@ public class TelemetryWidgetProvider extends AppWidgetProvider {
                 push(app, manager, id, wh[0], wh[1], dm.density, prefs, Collections.emptyList(), cfgPi, false, offset);
             } else {
                 String[] active = prefs.activeTickers();
+                String range = prefs.activeChartRange();
                 if (Build.VERSION.SDK_INT < 31 && active.length > 4) needLegacyMarquee = true;
-                allActiveSymbols.addAll(Arrays.asList(active));
-                List<Quote> cached = QuoteCache.merge(active, null, cachedAll);
+                symbolsByRange.computeIfAbsent(range, k -> new LinkedHashSet<>()).addAll(Arrays.asList(active));
+                List<Quote> cached = QuoteCache.merge(active, null, cachedAll, range);
                 push(app, manager, id, wh[0], wh[1], dm.density, prefs, cached, cfgPi, false, offset);
             }
         }
@@ -167,11 +168,17 @@ public class TelemetryWidgetProvider extends AppWidgetProvider {
         else if (needLegacyMarquee) MarqueeScheduler.start(app);
         else if (!MarqueeScheduler.anyActive(app)) MarqueeScheduler.stop(app);
 
-        // Phase 2: Single deduplicated parallel network fetch for all active symbols.
-        if (allActiveSymbols.isEmpty()) return;
-        List<Quote> fresh = QuoteFetcher.fetch(allActiveSymbols.toArray(new String[0]));
-        if (!fresh.isEmpty()) {
-            QuoteCache.save(app, fresh);
+        // Phase 2: Deduplicated parallel network fetch per chart range.
+        if (symbolsByRange.isEmpty()) return;
+        List<Quote> allFresh = new ArrayList<>();
+        for (Map.Entry<String, Set<String>> entry : symbolsByRange.entrySet()) {
+            Set<String> syms = entry.getValue();
+            if (syms.isEmpty()) continue;
+            List<Quote> fetched = QuoteFetcher.fetch(syms.toArray(new String[0]), entry.getKey());
+            if (!fetched.isEmpty()) {
+                QuoteCache.save(app, fetched);
+                allFresh.addAll(fetched);
+            }
         }
         List<Quote> latestAll = QuoteCache.load(app);
 
@@ -183,7 +190,7 @@ public class TelemetryWidgetProvider extends AppWidgetProvider {
             if (wh == null) continue;
             float offset = WidgetPrefs.offsetOf(app, id);
             PendingIntent cfgPi = activityPi(app, ConfigActivity.class, id, id);
-            List<Quote> merged = QuoteCache.merge(prefs.activeTickers(), fresh, latestAll);
+            List<Quote> merged = QuoteCache.merge(prefs.activeTickers(), allFresh, latestAll, prefs.activeChartRange());
             push(app, manager, id, wh[0], wh[1], dm.density, prefs, merged, cfgPi, true, offset);
         }
     }
@@ -197,6 +204,7 @@ public class TelemetryWidgetProvider extends AppWidgetProvider {
         WidgetPrefs prefs = WidgetPrefs.load(app, id);
         float marqueeOffset = WidgetPrefs.offsetOf(app, id);
         String[] active = prefs.activeTickers();
+        String range = prefs.activeChartRange();
         if (Build.VERSION.SDK_INT >= 31) MarqueeScheduler.stop(app);
         else if (!prefs.isStandby() && active.length > 4) MarqueeScheduler.start(app);
 
@@ -212,7 +220,7 @@ public class TelemetryWidgetProvider extends AppWidgetProvider {
             return;
         }
 
-        List<Quote> cached = QuoteCache.merge(active, null, QuoteCache.load(app));
+        List<Quote> cached = QuoteCache.merge(active, null, QuoteCache.load(app), range);
         push(app, manager, id, w, h, dm.density, prefs, cached, cfgPi, false, marqueeOffset);
 
         if (!network) return;
@@ -220,9 +228,9 @@ public class TelemetryWidgetProvider extends AppWidgetProvider {
         final int fh = h;
         final float density = dm.density;
         IO.execute(() -> {
-            List<Quote> fresh = QuoteFetcher.fetch(active);
+            List<Quote> fresh = QuoteFetcher.fetch(active, range);
             if (!fresh.isEmpty()) QuoteCache.save(app, fresh);
-            List<Quote> merged = QuoteCache.merge(active, fresh, QuoteCache.load(app));
+            List<Quote> merged = QuoteCache.merge(active, fresh, QuoteCache.load(app), range);
             push(app, manager, id, fw, fh, density, prefs, merged, cfgPi, true, marqueeOffset);
         });
     }

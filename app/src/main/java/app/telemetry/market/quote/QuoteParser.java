@@ -109,6 +109,26 @@ public final class QuoteParser {
         }
     }
 
+    /**
+     * Extracts only the downsampled close series from a Yahoo Finance chart response
+     * (used to overlay 5d / 1mo / 3mo / 6mo / 1y sparklines onto live 1d quotes).
+     */
+    public static float[] parseSparkOnly(String jsonBody) {
+        if (jsonBody == null || jsonBody.isEmpty()) return new float[0];
+        try {
+            JSONObject root = new JSONObject(jsonBody);
+            JSONObject chart = root.optJSONObject("chart");
+            if (chart == null) return new float[0];
+            JSONArray results = chart.optJSONArray("result");
+            if (results == null || results.length() == 0) return new float[0];
+            JSONObject result = results.optJSONObject(0);
+            if (result == null) return new float[0];
+            return downsample(extractCloses(result));
+        } catch (Exception ignored) {
+            return new float[0];
+        }
+    }
+
     private static boolean isExtendedHoursAsset(String instrumentType) {
         if (instrumentType == null || instrumentType.isEmpty()) return true;
         return "EQUITY".equalsIgnoreCase(instrumentType) || "ETF".equalsIgnoreCase(instrumentType);

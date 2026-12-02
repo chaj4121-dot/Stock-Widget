@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Minimal flat gas flame -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M12.3,3.5C15.5,7.2 17.8,10.4 17.5,14.2C17.2,17.5 14.9,19.8 12,19.8C9.1,19.8 6.8,17.5 6.5,14.2C6.3,11.6 7.8,9.2 9.4,7.4C9.2,9.2 9.9,10.2 10.6,10.4C10.2,8.1 10.9,5.5 12.3,3.5Z" />
+</vector>

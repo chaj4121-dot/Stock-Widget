@@ -57,10 +57,12 @@ public class ConfigActivity extends AppCompatActivity {
     private int selectedGroup = WidgetPrefs.GROUP_1;
     private final String[][] groupTickers = new String[WidgetPrefs.GROUP_COUNT][];
     private final String[] groupNames = new String[WidgetPrefs.GROUP_COUNT];
+    private final String[] groupChartRanges = new String[WidgetPrefs.GROUP_COUNT];
 
     private volatile List<Quote> previewQuotes = new ArrayList<>();
     private final Map<String, Bitmap> previewLogos = new LinkedHashMap<>();
     private final Map<String, TextView> presetChipViews = new LinkedHashMap<>();
+    private final Map<String, TextView> rangeChipViews = new LinkedHashMap<>();
     private Bitmap previewBmp;
     private boolean ready;
     private boolean suppressTextWatcher;
@@ -92,9 +94,11 @@ public class ConfigActivity extends AppCompatActivity {
         for (int i = 0; i < WidgetPrefs.GROUP_COUNT; i++) {
             groupTickers[i] = prefs.tickersOfGroup(i + 1).clone();
             groupNames[i] = prefs.groupName(i + 1);
+            groupChartRanges[i] = prefs.chartRangeOfGroup(i + 1);
         }
 
         bindStaticOptions(prefs);
+        buildChartRangeChips();
         buildIndicatorChips();
         bindGroupTabs();
         bindBackdropToggles();
@@ -212,6 +216,50 @@ public class ConfigActivity extends AppCompatActivity {
         else ((RadioButton) findViewById(R.id.align_v_center)).setChecked(true);
     }
 
+    private void buildChartRangeChips() {
+        LinearLayout row = findViewById(R.id.chart_range_row);
+        row.removeAllViews();
+        rangeChipViews.clear();
+        float dp = getResources().getDisplayMetrics().density;
+
+        for (int i = 0; i < WidgetPrefs.CHART_RANGES.length; i++) {
+            final String code = WidgetPrefs.CHART_RANGES[i];
+            String label = WidgetPrefs.CHART_RANGE_LABELS[i];
+            TextView chip = new TextView(this);
+            chip.setText(label);
+            chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+            chip.setGravity(Gravity.CENTER);
+            chip.setPadding(Math.round(13 * dp), Math.round(6 * dp), Math.round(13 * dp), Math.round(6 * dp));
+            chip.setBackgroundResource(R.drawable.bg_chip_idle);
+            chip.setTextColor(getColor(R.color.steel));
+
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            if (i > 0) lp.leftMargin = Math.round(6 * dp);
+            row.addView(chip, lp);
+
+            chip.setOnClickListener(v -> {
+                if (selectedGroup < WidgetPrefs.GROUP_1) return;
+                groupChartRanges[selectedGroup - 1] = code;
+                updateRangeChipStyles();
+                updatePreviewBadge();
+                refreshPreview();
+                scheduleLiveFetch(80L);
+            });
+            rangeChipViews.put(code, chip);
+        }
+    }
+
+    private void updateRangeChipStyles() {
+        if (selectedGroup < WidgetPrefs.GROUP_1) return;
+        String activeRange = WidgetPrefs.normalizeChartRange(groupChartRanges[selectedGroup - 1]);
+        for (Map.Entry<String, TextView> e : rangeChipViews.entrySet()) {
+            boolean on = activeRange.equals(e.getKey());
+            e.getValue().setBackgroundResource(on ? R.drawable.bg_chip_selected : R.drawable.bg_chip_idle);
+            e.getValue().setTextColor(getColor(on ? R.color.paper : R.color.steel));
+        }
+    }
+
     private void bindGroupTabs() {
         findViewById(R.id.tab_standby).setOnClickListener(v -> switchGroup(WidgetPrefs.GROUP_STANDBY));
         findViewById(R.id.tab_group1).setOnClickListener(v -> switchGroup(WidgetPrefs.GROUP_1));
@@ -223,6 +271,7 @@ public class ConfigActivity extends AppCompatActivity {
             int idx = selectedGroup - 1;
             groupTickers[idx] = WidgetPrefs.defaultTickersOf(selectedGroup);
             groupNames[idx] = WidgetPrefs.DEFAULT_GROUP_NAMES[idx];
+            groupChartRanges[idx] = "1d";
             applyGroupSelectionToUi(selectedGroup);
             refreshPreview();
             scheduleLiveFetch(150L);
@@ -256,12 +305,11 @@ public class ConfigActivity extends AppCompatActivity {
         updateTabStyles(group);
         View standbyPanel = findViewById(R.id.standby_panel);
         View editorPanel = findViewById(R.id.group_editor_panel);
-        TextView badge = findViewById(R.id.preview_mode_badge);
 
         if (group == WidgetPrefs.GROUP_STANDBY) {
             standbyPanel.setVisibility(View.VISIBLE);
             editorPanel.setVisibility(View.GONE);
-            badge.setText("미사용 · 관망 중");
+            updatePreviewBadge();
             return;
         }
 
@@ -278,8 +326,20 @@ public class ConfigActivity extends AppCompatActivity {
         } finally {
             suppressTextWatcher = false;
         }
-        badge.setText("G" + group + " · " + groupNames[idx]);
+        updatePreviewBadge();
+        updateRangeChipStyles();
         updateResolvedSummaryAndChips();
+    }
+
+    private void updatePreviewBadge() {
+        TextView badge = findViewById(R.id.preview_mode_badge);
+        if (selectedGroup == WidgetPrefs.GROUP_STANDBY) {
+            badge.setText("관망 중");
+            return;
+        }
+        int idx = selectedGroup - 1;
+        badge.setText("G" + selectedGroup + " · " + groupNames[idx]
+                + " · " + WidgetPrefs.chartRangeLabel(groupChartRanges[idx]));
     }
 
     private void updateTabStyles(int active) {
@@ -287,7 +347,7 @@ public class ConfigActivity extends AppCompatActivity {
         for (int g = 0; g < ids.length; g++) {
             TextView tv = findViewById(ids[g]);
             if (g == WidgetPrefs.GROUP_STANDBY) {
-                tv.setText("미사용\n(관망)");
+                tv.setText("미사용\n관망");
             } else {
                 String shortName = groupNames[g - 1];
                 if (shortName.length() > 7) shortName = shortName.substring(0, 7);
@@ -297,9 +357,7 @@ public class ConfigActivity extends AppCompatActivity {
                 tv.setBackgroundResource(g == WidgetPrefs.GROUP_STANDBY
                         ? R.drawable.bg_tab_standby_active
                         : R.drawable.bg_tab_active);
-                tv.setTextColor(g == WidgetPrefs.GROUP_STANDBY
-                        ? Color.parseColor("#E2E8F0")
-                        : getColor(R.color.cyan));
+                tv.setTextColor(getColor(R.color.paper));
             } else {
                 tv.setBackgroundResource(R.drawable.bg_tab_idle);
                 tv.setTextColor(getColor(R.color.steel));
@@ -364,12 +422,12 @@ public class ConfigActivity extends AppCompatActivity {
 
             for (Instrument inst : entry.getValue()) {
                 TextView chip = new TextView(this);
-                chip.setText(inst.koreanName + " · " + inst.displayLabel);
+                chip.setText(inst.koreanName + " " + inst.displayLabel);
                 chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
                 chip.setGravity(Gravity.CENTER);
-                chip.setPadding(Math.round(12 * dp), Math.round(6 * dp), Math.round(12 * dp), Math.round(6 * dp));
+                chip.setPadding(Math.round(11 * dp), Math.round(6 * dp), Math.round(11 * dp), Math.round(6 * dp));
                 chip.setBackgroundResource(R.drawable.bg_chip_idle);
-                chip.setTextColor(getColor(R.color.paper));
+                chip.setTextColor(getColor(R.color.steel));
 
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -421,12 +479,12 @@ public class ConfigActivity extends AppCompatActivity {
         for (Map.Entry<String, TextView> e : presetChipViews.entrySet()) {
             boolean on = activeSet.contains(e.getKey());
             e.getValue().setBackgroundResource(on ? R.drawable.bg_chip_selected : R.drawable.bg_chip_idle);
-            e.getValue().setTextColor(getColor(on ? R.color.cyan : R.color.paper));
+            e.getValue().setTextColor(getColor(on ? R.color.paper : R.color.steel));
         }
 
         TextView summary = findViewById(R.id.resolved_summary);
         if (resolved.length == 0) {
-            summary.setText("티커를 입력하거나 아래 지표를 탭해 추가하세요.");
+            summary.setText("");
             return;
         }
         StringBuilder sb = new StringBuilder();
@@ -437,8 +495,7 @@ public class ConfigActivity extends AppCompatActivity {
             sb.append(label);
             if (!label.equalsIgnoreCase(sym)) sb.append("(").append(sym).append(")");
         }
-        sb.append("  [").append(resolved.length).append("/").append(InstrumentCatalog.MAX_TICKERS).append("]");
-        if (resolved.length > 4) sb.append(" · 자동 흐름");
+        sb.append("  ").append(resolved.length).append("/").append(InstrumentCatalog.MAX_TICKERS);
         summary.setText(sb.toString());
     }
 
@@ -533,8 +590,7 @@ public class ConfigActivity extends AppCompatActivity {
                         ? WidgetPrefs.DEFAULT_GROUP_NAMES[selectedGroup - 1]
                         : name;
                 updateTabStyles(selectedGroup);
-                ((TextView) findViewById(R.id.preview_mode_badge))
-                        .setText("G" + selectedGroup + " · " + groupNames[selectedGroup - 1]);
+                updatePreviewBadge();
                 refreshPreview();
             }
         });
@@ -546,15 +602,16 @@ public class ConfigActivity extends AppCompatActivity {
             WidgetPrefs prefs = collect();
             if (prefs.isStandby()) return;
             final String[] symbols = prefs.activeTickers();
+            final String range = prefs.activeChartRange();
             if (symbols.length == 0) return;
             final int gen = ++fetchGeneration;
             final int logoSize = Math.max(64, Math.round(getResources().getDisplayMetrics().density * 30f));
             final boolean wantLogos = prefs.showLogos;
 
             bgExecutor.execute(() -> {
-                List<Quote> fresh = QuoteFetcher.fetch(symbols);
+                List<Quote> fresh = QuoteFetcher.fetch(symbols, range);
                 if (!fresh.isEmpty()) QuoteCache.save(ConfigActivity.this, fresh);
-                List<Quote> merged = QuoteCache.merge(symbols, fresh, QuoteCache.load(ConfigActivity.this));
+                List<Quote> merged = QuoteCache.merge(symbols, fresh, QuoteCache.load(ConfigActivity.this), range);
                 Map<String, Bitmap> fetchedLogos = wantLogos
                         ? LogoCache.prefetch(ConfigActivity.this, Arrays.asList(symbols), logoSize, true)
                         : new LinkedHashMap<>();
@@ -598,6 +655,7 @@ public class ConfigActivity extends AppCompatActivity {
                     ? groupTickers[i].clone()
                     : WidgetPrefs.defaultTickersOf(i + 1);
             next.setGroupName(i + 1, groupNames[i]);
+            next.setGroupChartRange(i + 1, groupChartRanges[i]);
         }
         if (selectedGroup >= WidgetPrefs.GROUP_1) {
             String raw = ((EditText) findViewById(R.id.tickers)).getText().toString();
@@ -678,9 +736,10 @@ public class ConfigActivity extends AppCompatActivity {
         if (!ready) return;
         WidgetPrefs prefs = collect();
         String[] active = prefs.activeTickers();
+        String range = prefs.activeChartRange();
         List<Quote> quotes = prefs.isStandby()
                 ? new ArrayList<>()
-                : QuoteCache.merge(active, previewQuotes, previewQuotes);
+                : QuoteCache.merge(active, previewQuotes, previewQuotes, range);
 
         Map<String, Bitmap> logos = new LinkedHashMap<>();
         if (!prefs.isStandby() && prefs.showLogos) {

@@ -47,6 +47,9 @@ public class WidgetPrefsTest {
         p.setGroupName(1, "미국주식");
         p.setGroupName(2, "원자재");
         p.setGroupName(3, "코인·환율");
+        p.setGroupChartRange(1, "1d");
+        p.setGroupChartRange(2, "6mo");
+        p.setGroupChartRange(3, "1y");
         p.activeGroup = WidgetPrefs.GROUP_2;
         p.syncActiveTickers();
 
@@ -59,6 +62,11 @@ public class WidgetPrefsTest {
         assertEquals("미국주식", restored.groupName(1));
         assertEquals("원자재", restored.groupName(2));
         assertEquals("코인·환율", restored.groupName(3));
+        assertEquals("1d", restored.chartRangeOfGroup(1));
+        assertEquals("6mo", restored.chartRangeOfGroup(2));
+        assertEquals("1y", restored.chartRangeOfGroup(3));
+        assertEquals("6mo", restored.activeChartRange());
+        assertEquals("6개월", WidgetPrefs.chartRangeLabel(restored.activeChartRange()));
         assertEquals("G2 · 원자재", restored.groupBadgeLabel());
     }
 

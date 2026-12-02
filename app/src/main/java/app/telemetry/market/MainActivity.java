@@ -94,7 +94,8 @@ public class MainActivity extends AppCompatActivity {
         }
 
         String[] active = prefs.activeTickers();
-        List<Quote> cached = QuoteCache.merge(active, null, QuoteCache.load(this));
+        String range = prefs.activeChartRange();
+        List<Quote> cached = QuoteCache.merge(active, null, QuoteCache.load(this), range);
         renderQuoteCards(prefs, active, cached, new LinkedHashMap<>());
 
         if (!fetchNetwork || active.length == 0) return;
@@ -102,9 +103,9 @@ public class MainActivity extends AppCompatActivity {
         final int gen = ++loadGeneration;
         final int logoSize = Math.max(72, Math.round(getResources().getDisplayMetrics().density * 34f));
         executor.execute(() -> {
-            List<Quote> fresh = QuoteFetcher.fetch(active);
+            List<Quote> fresh = QuoteFetcher.fetch(active, range);
             if (!fresh.isEmpty()) QuoteCache.save(MainActivity.this, fresh);
-            List<Quote> merged = QuoteCache.merge(active, fresh, QuoteCache.load(MainActivity.this));
+            List<Quote> merged = QuoteCache.merge(active, fresh, QuoteCache.load(MainActivity.this), range);
             Map<String, Bitmap> logos = LogoCache.prefetch(MainActivity.this, Arrays.asList(active), logoSize, true);
 
             mainHandler.post(() -> {
@@ -124,10 +125,10 @@ public class MainActivity extends AppCompatActivity {
 
         TextView status = findViewById(R.id.status);
         if (prefs.isStandby()) {
-            status.setText("현재 미사용(관망) 모드입니다. 홈 위젯 시세와 백그라운드 갱신이 중지되었습니다.");
+            status.setText("관망 중 · 시세 갱신 정지");
         } else {
-            status.setText("홈 위젯 활성: " + prefs.groupBadgeLabel()
-                    + " (" + prefs.activeTickers().length + "개) · 탭으로 즉시 전환");
+            status.setText(prefs.groupBadgeLabel()
+                    + " · 그래프 " + WidgetPrefs.chartRangeLabel(prefs.activeChartRange()));
         }
     }
 
@@ -136,7 +137,7 @@ public class MainActivity extends AppCompatActivity {
         for (int g = 0; g < ids.length; g++) {
             TextView tv = findViewById(ids[g]);
             if (g == WidgetPrefs.GROUP_STANDBY) {
-                tv.setText("미사용\n(관망)");
+                tv.setText("미사용\n관망");
             } else {
                 String n = prefs.groupName(g);
                 if (n.length() > 7) n = n.substring(0, 7);
@@ -146,9 +147,7 @@ public class MainActivity extends AppCompatActivity {
                 tv.setBackgroundResource(g == WidgetPrefs.GROUP_STANDBY
                         ? R.drawable.bg_tab_standby_active
                         : R.drawable.bg_tab_active);
-                tv.setTextColor(g == WidgetPrefs.GROUP_STANDBY
-                        ? Color.parseColor("#E2E8F0")
-                        : getColor(R.color.cyan));
+                tv.setTextColor(getColor(R.color.paper));
             } else {
                 tv.setBackgroundResource(R.drawable.bg_tab_idle);
                 tv.setTextColor(getColor(R.color.steel));
@@ -164,24 +163,23 @@ public class MainActivity extends AppCompatActivity {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setBackgroundResource(R.drawable.bg_card);
-        int p = Math.round(20 * dp);
+        int p = Math.round(18 * dp);
         card.setPadding(p, p, p, p);
 
         TextView title = new TextView(this);
-        title.setText("관망 중 (미사용 모드)");
+        title.setText("관망 중");
         title.setTextColor(getColor(R.color.paper));
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);
         title.setTypeface(null, android.graphics.Typeface.BOLD);
         card.addView(title);
 
         TextView desc = new TextView(this);
-        desc.setText("시세를 보지 않고 쉬어가는 상태입니다.\n위의 그룹 1(개별주) · 그룹 2(원자재·지표) · 그룹 3 탭을 누르면 즉시 홈 위젯에 반영됩니다.");
+        desc.setText("그룹 1~3 탭을 누르면 홈 위젯에 바로 반영됩니다.");
         desc.setTextColor(getColor(R.color.steel));
-        desc.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
-        desc.setLineSpacing(0f, 1.35f);
+        desc.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
         LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        dlp.topMargin = Math.round(8 * dp);
+        dlp.topMargin = Math.round(6 * dp);
         card.addView(desc, dlp);
 
         container.addView(card);
@@ -246,13 +244,13 @@ public class MainActivity extends AppCompatActivity {
             left.addView(subTv);
             row.addView(left, llp);
 
-            // Middle: mini intraday sparkline graph
+            // Middle: mini sparkline graph
             if (q != null && q.spark != null && q.spark.length > 1) {
                 int sw = Math.round(62 * dp);
                 int sh = Math.round(28 * dp);
                 Bitmap spBmp = Bitmap.createBitmap(sw, sh, Bitmap.Config.ARGB_8888);
                 android.graphics.Canvas spCanvas = new android.graphics.Canvas(spBmp);
-                int spColor = getColor(q.changePct >= 0 ? R.color.up : R.color.coral);
+                int spColor = getColor(q.isSparkUp() ? R.color.up : R.color.coral);
                 app.telemetry.market.widget.SparklineDrawer.draw(
                         spCanvas, q.spark, 2f * dp, 2f * dp, sw - 4f * dp, sh - 4f * dp,
                         spColor, false, false);
