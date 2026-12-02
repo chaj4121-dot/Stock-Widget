@@ -458,12 +458,12 @@ public final class WidgetRenderer {
         Paint chUp = RenderStyle.textPaint(upC, pctSize, "medium", dark);
         Paint chDown = RenderStyle.textPaint(downC, pctSize, "medium", dark);
 
-        float logoS = prefs.showLogos ? symbolPx * 1.28f : 0;
+        float logoS = prefs.showLogos ? Math.max(symbolPx * 1.55f, pricePx * 1.42f) : 0;
         boolean wantSpark = prefs.showSparklines;
         float sparkW = wantSpark ? Math.max(36f * dp, pricePx * 2.25f) : 0f;
-        float sparkH = wantSpark ? Math.max(logoS * 0.88f, pricePx * 1.02f) : 0f;
+        float sparkH = wantSpark ? Math.max(logoS * 0.82f, pricePx * 1.05f) : 0f;
         float segPad = 26f * dp;
-        float logoPad = 6f * dp;
+        float logoPad = 7f * dp;
 
         float stripW = 0;
         for (int i = 0; i < activeTickers.length; i++) {
@@ -484,7 +484,7 @@ public final class WidgetRenderer {
         }
         if (stripW <= 0) return;
 
-        float baseline = y + Math.max(symbolPx, pricePx) * 0.82f;
+        float baseline = y + Math.max(logoS, pricePx) * 0.80f;
         float x0 = left - (offset % stripW);
 
         for (int pass = 0; pass < 2; pass++) {
@@ -500,9 +500,11 @@ public final class WidgetRenderer {
                 String priceTxt = formatPrice(symbol, q, prefs.decimals);
                 Paint ch = up ? chUp : chDown;
                 Bitmap lg = logos == null ? null : logos.get(symbol);
+                float textMidY = baseline - pricePx * 0.36f;
                 if (logoS > 0) {
                     if (lg != null && !lg.isRecycled()) {
-                        c.drawBitmap(lg, null, new RectF(cx, baseline - logoS * 0.84f, cx + logoS, baseline - logoS * 0.84f + logoS), bp);
+                        float logoTop = textMidY - logoS * 0.5f;
+                        c.drawBitmap(lg, null, new RectF(cx, logoTop, cx + logoS, logoTop + logoS), bp);
                     }
                     cx += logoS + logoPad;
                 }
@@ -517,7 +519,7 @@ public final class WidgetRenderer {
                 }
                 if (hasSpark) {
                     cx += 8f * dp;
-                    SparklineDrawer.draw(c, q.spark, cx, baseline - sparkH * 0.86f, sparkW, sparkH,
+                    SparklineDrawer.draw(c, q.spark, cx, textMidY - sparkH * 0.5f, sparkW, sparkH,
                             q.isSparkUp() ? upC : downC, dark, prefs.textHalo);
                     cx += sparkW;
                 }

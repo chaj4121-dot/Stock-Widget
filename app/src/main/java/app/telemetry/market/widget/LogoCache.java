@@ -43,15 +43,16 @@ import app.telemetry.market.quote.InstrumentCatalog;
 
 /**
  * Multi-tier icon & logo cache:
- * - Equities: real company logos via FMP CDN (cached in LruCache + disk)
- * - Crypto (*-USD): real coin icons via cryptocurrency-icons CDN (cached in LruCache + disk)
- * - Commodities, FX, Yields, Indices: standard Android Vector Drawables (res/drawable/ic_ind_*.xml)
- *   rendered on clean, flat matte circles without hardcoded Canvas clip-art.
+ * - Equities: real company logos via FMP CDN
+ * - Crypto (*-USD): real coin icons via cryptocurrency-icons CDN
+ * - FX, Country Indices, Sovereign Yields, DXY: real country flags via FlagCDN (ISO-derived, no hardcoding)
+ * - Metals (Copper/Gold/Silver/Platinum): crisp bold periodic-table element tiles (Cu, Au, Ag, Pt)
+ * - Energy & VIX: bold full-bleed Android Vector Drawables
  */
 public final class LogoCache {
     private static final long DISK_TTL_MS = 7L * 24 * 3600 * 1000L;
     private static final long MISS_TTL_MS = 6L * 3600 * 1000L;
-    private static final int MAX_MEMORY_KB = 4 * 1024; // 4 MB
+    private static final int MAX_MEMORY_KB = 6 * 1024; // 6 MB
 
     private static final LruCache<String, Bitmap> MEM = new LruCache<String, Bitmap>(MAX_MEMORY_KB) {
         @Override
@@ -75,7 +76,7 @@ public final class LogoCache {
     }
 
     public static Bitmap get(Context ctx, String symbol, int sizePx, boolean network) {
-        int size = Math.max(24, Math.min(256, sizePx));
+        int size = Math.max(48, Math.min(256, sizePx));
         String canonical = InstrumentCatalog.resolveSymbol(symbol);
         if (canonical == null) canonical = symbol == null ? "?" : symbol.trim().toUpperCase(Locale.US);
 
@@ -84,16 +85,15 @@ public final class LogoCache {
         if (cached != null && !cached.isRecycled()) return cached;
 
         Instrument inst = InstrumentCatalog.of(canonical);
+        String remoteUrl = remoteIconUrl(canonical, inst);
 
-        // Non-crypto indicators (commodities, FX, yields, indices) use clean Android Vector Drawables.
-        boolean isCrypto = inst.assetClass == Instrument.AssetClass.CRYPTO && canonical.endsWith("-USD");
-        if (!isCrypto && (inst.isIndicator() || canonical.contains(".") || canonical.contains("=") || canonical.startsWith("^"))) {
-            Bitmap badge = renderVectorIcon(ctx, inst, size);
-            MEM.put(cacheKey, badge);
-            return badge;
+        if (remoteUrl == null) {
+            Bitmap local = renderLocalIndicator(ctx, inst, size);
+            MEM.put(cacheKey, local);
+            return local;
         }
 
-        File dir = new File(ctx.getApplicationContext().getCacheDir(), "logos");
+        File dir = new File(ctx.getApplicationContext().getCacheDir(), "logos_v3");
         if (!dir.exists()) dir.mkdirs();
         File file = new File(dir, safeFileName(canonical) + ".png");
 
@@ -102,8 +102,7 @@ public final class LogoCache {
             raw = BitmapFactory.decodeFile(file.getAbsolutePath());
         }
         if (raw == null && network && !isRecentlyMissed(canonical)) {
-            String url = isCrypto ? cryptoIconUrl(canonical) : equityIconUrl(canonical);
-            raw = download(url, file);
+            raw = download(remoteUrl, file);
             if (raw == null) {
                 NEGATIVE_CACHE.put(canonical, System.currentTimeMillis());
             }
@@ -113,8 +112,8 @@ public final class LogoCache {
         if (raw != null) {
             out = circle(raw, size);
             if (raw != out) raw.recycle();
-        } else if (isCrypto) {
-            out = renderVectorIcon(ctx, inst, size);
+        } else if (inst.isIndicator()) {
+            out = renderLocalIndicator(ctx, inst, size);
         } else {
             out = letter(canonical, size);
         }
@@ -161,18 +160,108 @@ public final class LogoCache {
         return result;
     }
 
-    private static String equityIconUrl(String symbol) {
-        try {
-            return "https://financialmodelingprep.com/image-stock/"
-                    + URLEncoder.encode(symbol, StandardCharsets.UTF_8.name()) + ".png";
-        } catch (Exception e) {
-            return "https://financialmodelingprep.com/image-stock/" + symbol + ".png";
+    /**
+     * Resolves a dynamic CDN icon URL for equities, crypto, FX, country indices, and sovereign yields.
+     * Returns null for commodities & VIX which render crisp local periodic-table / vector marks.
+     */
+    static String remoteIconUrl(String canonical, Instrument inst) {
+        if (canonical == null || canonical.isEmpty()) return null;
+
+        // Crypto (*-USD): official coin PNG
+        if (inst.assetClass == Instrument.AssetClass.CRYPTO && canonical.endsWith("-USD") && canonical.length() > 4) {
+            String coin = canonical.substring(0, canonical.length() - 4).toLowerCase(Locale.US);
+            return "https://cdn.jsdelivr.net/gh/spothq/cryptocurrency-icons@master/128/color/" + coin + ".png";
         }
+
+        // FX pairs, sovereign yields, country indices, DXY: real country flag PNG via FlagCDN
+        String cc = countryCodeFor(canonical, inst);
+        if (cc != null) {
+            return "https://flagcdn.com/w160/" + cc + ".png";
+        }
+
+        // US equities: company logo PNG
+        if (!inst.isIndicator() && !canonical.contains(".") && !canonical.contains("=") && !canonical.startsWith("^")) {
+            try {
+                return "https://financialmodelingprep.com/image-stock/"
+                        + URLEncoder.encode(canonical, StandardCharsets.UTF_8.name()) + ".png";
+            } catch (Exception e) {
+                return "https://financialmodelingprep.com/image-stock/" + canonical + ".png";
+            }
+        }
+        return null;
     }
 
-    private static String cryptoIconUrl(String canonical) {
-        String coin = canonical.substring(0, canonical.length() - 4).toLowerCase(Locale.US);
-        return "https://cdn.jsdelivr.net/gh/spothq/cryptocurrency-icons@master/128/color/" + coin + ".png";
+    /**
+     * Derives ISO 3166-1 alpha-2 country code from FX currency symbols, regional indices, and US yields/DXY.
+     */
+    static String countryCodeFor(String canonical, Instrument inst) {
+        String s = canonical.toUpperCase(Locale.US);
+
+        // FX pairs: e.g. KRW=X -> kr, JPY=X -> jp, EURUSD=X -> eu, GBPUSD=X -> gb
+        if (s.endsWith("=X")) {
+            String root = s.substring(0, s.length() - 2);
+            if (root.length() >= 3) {
+                String iso3 = root.substring(0, 3);
+                if (iso3.matches("[A-Z]{3}")) {
+                    return iso3.substring(0, 2).toLowerCase(Locale.US);
+                }
+            }
+        }
+
+        // Korean equities & indices
+        if (s.endsWith(".KS") || s.endsWith(".KQ") || s.equals("^KS11") || s.equals("^KQ11")) return "kr";
+        // Japanese equities & indices
+        if (s.endsWith(".T") || s.equals("^N225")) return "jp";
+        // US macro indices, DXY, Treasury yields, and US index futures
+        if (s.equals("DX-Y.NYB") || s.equals("^GSPC") || s.equals("^IXIC") || s.equals("^DJI")
+                || s.equals("^SOX") || s.equals("ES=F") || s.equals("NQ=F")
+                || inst.assetClass == Instrument.AssetClass.YIELD) {
+            return "us";
+        }
+        return null;
+    }
+
+    private static Bitmap renderLocalIndicator(Context ctx, Instrument inst, int size) {
+        String s = inst == null || inst.yahooSymbol == null ? "" : inst.yahooSymbol.toUpperCase(Locale.US);
+
+        // Metals & agricultural commodities: bold periodic-table / short mark (TradingView style)
+        if ("HG=F".equals(s)) return elementCircle("Cu", Color.rgb(201, 104, 50), size);
+        if ("GC=F".equals(s)) return elementCircle("Au", Color.rgb(207, 160, 28), size);
+        if ("SI=F".equals(s)) return elementCircle("Ag", Color.rgb(130, 146, 162), size);
+        if ("PL=F".equals(s)) return elementCircle("Pt", Color.rgb(92, 108, 124), size);
+        if ("PA=F".equals(s)) return elementCircle("Pd", Color.rgb(84, 94, 108), size);
+
+        // Oil, Natural Gas, VIX, and offline fallbacks: bold full-bleed Android Vector Drawables
+        int resId = vectorResFor(inst);
+        int bgColor = solidColorFor(inst);
+        return renderVectorIcon(ctx, resId, bgColor, size);
+    }
+
+    private static Bitmap elementCircle(String element, int bgColor, int size) {
+        Bitmap out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(out);
+        float r = size / 2f;
+
+        Paint bg = new Paint(Paint.ANTI_ALIAS_FLAG);
+        bg.setColor(bgColor);
+        c.drawCircle(r, r, r - 1f, bg);
+
+        Paint ring = new Paint(Paint.ANTI_ALIAS_FLAG);
+        ring.setStyle(Paint.Style.STROKE);
+        ring.setColor(Color.argb(95, 255, 255, 255));
+        ring.setStrokeWidth(Math.max(1.4f, size * 0.036f));
+        c.drawCircle(r, r, r - ring.getStrokeWidth(), ring);
+
+        Paint t = new Paint(Paint.ANTI_ALIAS_FLAG);
+        t.setColor(Color.WHITE);
+        t.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        t.setTextAlign(Paint.Align.CENTER);
+        t.setTextSize(size * 0.52f);
+        t.setShadowLayer(1.5f, 0f, 1f, Color.argb(95, 0, 0, 0));
+        Paint.FontMetrics fm = t.getFontMetrics();
+        float cy = r - (fm.ascent + fm.descent) / 2f;
+        c.drawText(element, r, cy, t);
+        return out;
     }
 
     private static int vectorResFor(Instrument inst) {
@@ -185,59 +274,44 @@ public final class LogoCache {
         if ("^VIX".equals(s)) return R.drawable.ic_ind_vix;
         if ("CL=F".equals(s) || "BZ=F".equals(s)) return R.drawable.ic_ind_oil;
         if ("NG=F".equals(s)) return R.drawable.ic_ind_gas;
-        if (inst.assetClass == Instrument.AssetClass.COMMODITY && !"ES=F".equals(s) && !"NQ=F".equals(s)) {
-            return R.drawable.ic_ind_metal;
-        }
+        if (inst.assetClass == Instrument.AssetClass.COMMODITY) return R.drawable.ic_ind_metal;
         return R.drawable.ic_ind_index;
     }
 
-    private static int matteColorFor(Instrument inst) {
+    private static int solidColorFor(Instrument inst) {
         if (inst == null) return Color.rgb(66, 78, 92);
         String s = inst.yahooSymbol == null ? "" : inst.yahooSymbol.toUpperCase(Locale.US);
-        if ("HG=F".equals(s)) return Color.rgb(168, 93, 56);      // matte copper terracotta
-        if ("GC=F".equals(s)) return Color.rgb(166, 137, 54);     // matte warm gold
-        if ("SI=F".equals(s)) return Color.rgb(112, 125, 139);    // matte silver slate
-        if ("CL=F".equals(s) || "BZ=F".equals(s)) return Color.rgb(44, 54, 66); // matte crude charcoal
-        if ("NG=F".equals(s)) return Color.rgb(42, 108, 148);     // matte gas blue
-        if ("DX-Y.NYB".equals(s)) return Color.rgb(38, 86, 78);   // matte dollar green-slate
-        if ("^VIX".equals(s)) return Color.rgb(122, 52, 58);      // matte muted crimson
+        if ("CL=F".equals(s) || "BZ=F".equals(s)) return Color.rgb(34, 42, 52);
+        if ("NG=F".equals(s)) return Color.rgb(14, 132, 199);
+        if ("^VIX".equals(s)) return Color.rgb(185, 38, 46);
         switch (inst.assetClass) {
-            case FX:
-                return Color.rgb(45, 76, 118);                    // matte FX navy
-            case YIELD:
-                return Color.rgb(78, 62, 114);                    // matte treasury plum
-            case COMMODITY:
-                return Color.rgb(142, 94, 54);
-            case CRYPTO:
-                return Color.rgb(186, 118, 36);
-            case INDEX:
-            default:
-                return Color.rgb(46, 80, 106);                    // matte steel blue
+            case FX: return Color.rgb(37, 90, 168);
+            case YIELD: return Color.rgb(92, 68, 152);
+            case COMMODITY: return Color.rgb(168, 108, 44);
+            case CRYPTO: return Color.rgb(214, 132, 24);
+            default: return Color.rgb(42, 92, 132);
         }
     }
 
-    /**
-     * Renders a crisp flat Android Vector Drawable centered on a calm matte circle.
-     */
-    private static Bitmap renderVectorIcon(Context ctx, Instrument inst, int size) {
+    private static Bitmap renderVectorIcon(Context ctx, int resId, int bgColor, int size) {
         Bitmap out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(out);
         float r = size / 2f;
 
         Paint bg = new Paint(Paint.ANTI_ALIAS_FLAG);
-        bg.setColor(matteColorFor(inst));
+        bg.setColor(bgColor);
         c.drawCircle(r, r, r - 1f, bg);
 
         Paint ring = new Paint(Paint.ANTI_ALIAS_FLAG);
         ring.setStyle(Paint.Style.STROKE);
-        ring.setColor(Color.argb(45, 255, 255, 255));
-        ring.setStrokeWidth(Math.max(1f, size * 0.028f));
+        ring.setColor(Color.argb(90, 255, 255, 255));
+        ring.setStrokeWidth(Math.max(1.4f, size * 0.035f));
         c.drawCircle(r, r, r - ring.getStrokeWidth(), ring);
 
-        Drawable d = AppCompatResources.getDrawable(ctx.getApplicationContext(), vectorResFor(inst));
+        Drawable d = AppCompatResources.getDrawable(ctx.getApplicationContext(), resId);
         if (d != null) {
             Drawable copy = d.mutate();
-            int pad = Math.round(size * 0.19f);
+            int pad = Math.round(size * 0.11f);
             copy.setBounds(pad, pad, size - pad, size - pad);
             copy.draw(c);
         }
@@ -292,7 +366,7 @@ public final class LogoCache {
     private static Bitmap circle(Bitmap src, int size) {
         Bitmap out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(out);
-        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
         float scale = Math.max(size / (float) Math.max(1, src.getWidth()), size / (float) Math.max(1, src.getHeight()));
         Matrix m = new Matrix();
         m.setScale(scale, scale);
@@ -303,8 +377,8 @@ public final class LogoCache {
         c.drawCircle(size / 2f, size / 2f, size / 2f - 1f, p);
         Paint ring = new Paint(Paint.ANTI_ALIAS_FLAG);
         ring.setStyle(Paint.Style.STROKE);
-        ring.setColor(Color.argb(38, 255, 255, 255));
-        ring.setStrokeWidth(Math.max(1f, size * 0.025f));
+        ring.setColor(Color.argb(85, 255, 255, 255));
+        ring.setStrokeWidth(Math.max(1.4f, size * 0.032f));
         c.drawCircle(size / 2f, size / 2f, size / 2f - ring.getStrokeWidth(), ring);
         return out;
     }
@@ -321,7 +395,7 @@ public final class LogoCache {
         t.setColor(Color.WHITE);
         t.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         t.setTextAlign(Paint.Align.CENTER);
-        t.setTextSize(size * 0.45f);
+        t.setTextSize(size * 0.48f);
         String mark = symbol.startsWith("^") && symbol.length() > 1
                 ? symbol.substring(1, 2)
                 : (symbol.isEmpty() ? "?" : symbol.substring(0, 1));

@@ -4,12 +4,12 @@
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
-    <!-- Clean flat volatility pulse line -->
+    <!-- Bold crisp volatility pulse -->
     <path
         android:fillColor="#00000000"
         android:strokeColor="#FFFFFF"
-        android:strokeWidth="2.1"
+        android:strokeWidth="2.8"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"
-        android:pathData="M3.5,13L7.5,13L10,6.5L13.5,17.5L16.5,10.5L18.5,13L20.5,13" />
+        android:pathData="M2.5,13L6.8,13L9.6,5.2L13.8,18.8L17.0,9.8L19.2,13L21.5,13" />
 </vector>

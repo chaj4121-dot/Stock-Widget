@@ -4,8 +4,8 @@
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
-    <!-- Minimal flat gas flame -->
+    <!-- Bold full-bleed gas flame -->
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M12.3,3.5C15.5,7.2 17.8,10.4 17.5,14.2C17.2,17.5 14.9,19.8 12,19.8C9.1,19.8 6.8,17.5 6.5,14.2C6.3,11.6 7.8,9.2 9.4,7.4C9.2,9.2 9.9,10.2 10.6,10.4C10.2,8.1 10.9,5.5 12.3,3.5Z" />
+        android:pathData="M12.4,2.0C16.2,6.4 19.0,10.2 18.6,14.6C18.3,18.5 15.4,21.4 12,21.4C8.6,21.4 5.7,18.5 5.4,14.6C5.1,11.5 7.0,8.7 9.0,6.6C8.7,8.7 9.6,10.0 10.4,10.2C9.9,7.4 10.7,4.4 12.4,2.0Z" />
 </vector>
