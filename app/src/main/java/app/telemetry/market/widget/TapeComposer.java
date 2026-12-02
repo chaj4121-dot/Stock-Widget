@@ -108,7 +108,7 @@ public final class TapeComposer {
                 boolean showMove = QuoteFetcher.isMoveVisible(q, sym, prefs.hideMoveWhenClosed);
                 boolean hasSpark = wantSpark && q != null && q.spark != null && q.spark.length > 1;
                 unitW += segmentWidth(sym, q, symPaint, prcPaint, chUpPaint, chDownPaint,
-                        dp, logoS, showMove, hasSpark ? sparkW : 0f, prefs.decimals);
+                        dp, logoS, showMove, prefs.showLiveBadge, hasSpark ? sparkW : 0f, prefs.decimals);
             }
             if (unitW < 8f) unitW = 8f;
 
@@ -152,7 +152,7 @@ public final class TapeComposer {
                         boolean hasSpark = wantSpark && q != null && q.spark != null && q.spark.length > 1;
                         x = drawSegment(canvas, x, symbol, q, logos,
                                 symPaint, prcPaint, chUpPaint, chDownPaint, bmpPaint,
-                                upC, downC, dark, prefs.textHalo,
+                                upC, downC, dark, prefs.textHalo, prefs.showLiveBadge,
                                 dp, logoS, baseline, showMove,
                                 hasSpark ? sparkW : 0f, sparkH, prefs.decimals);
                     }
@@ -175,10 +175,11 @@ public final class TapeComposer {
 
     private static float segmentWidth(
             String symbol, Quote q, Paint symPaint, Paint prcPaint, Paint chUp, Paint chDown,
-            float dp, float logoS, boolean showMove, float sparkW, int decimals) {
+            float dp, float logoS, boolean showMove, boolean showLive, float sparkW, int decimals) {
         String label = InstrumentCatalog.displayLabel(symbol);
         String priceTxt = WidgetRenderer.formatPrice(symbol, q, decimals);
-        float w = symPaint.measureText(label) + 7f * dp + prcPaint.measureText(priceTxt);
+        float liveW = WidgetRenderer.liveMarkerWidth(symPaint, q, showLive, dp);
+        float w = symPaint.measureText(label) + liveW + 7f * dp + prcPaint.measureText(priceTxt);
         if (showMove && q != null && q.isValid()) {
             boolean up = q.changePct >= 0;
             w += 7f * dp + WidgetRenderer.moveWidth(up ? chUp : chDown, up, q.changePct, decimals);
@@ -194,7 +195,7 @@ public final class TapeComposer {
     private static float drawSegment(
             Canvas c, float x, String symbol, Quote q, Map<String, Bitmap> logos,
             Paint symPaint, Paint prcPaint, Paint chUp, Paint chDown, Paint bmpPaint,
-            int upC, int downC, boolean dark, boolean halo,
+            int upC, int downC, boolean dark, boolean halo, boolean showLive,
             float dp, float logoS, float baseline, boolean showMove,
             float sparkW, float sparkH, int decimals) {
         if (logoS > 0f) {
@@ -208,7 +209,13 @@ public final class TapeComposer {
         }
         String label = InstrumentCatalog.displayLabel(symbol);
         TextInk.draw(c, label, x, baseline, symPaint);
-        x += symPaint.measureText(label) + 7f * dp;
+        x += symPaint.measureText(label);
+        float liveW = WidgetRenderer.liveMarkerWidth(symPaint, q, showLive, dp);
+        if (liveW > 0f) {
+            WidgetRenderer.drawLiveMarker(c, x, baseline, symPaint, q, showLive, dark, halo, dp);
+            x += liveW;
+        }
+        x += 7f * dp;
         String priceTxt = WidgetRenderer.formatPrice(symbol, q, decimals);
         TextInk.draw(c, priceTxt, x, baseline, prcPaint);
         x += prcPaint.measureText(priceTxt);

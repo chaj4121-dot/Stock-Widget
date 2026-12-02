@@ -558,6 +558,13 @@
                     android:textColor="@color/paper" />
 
                 <CheckBox
+                    android:id="@+id/live_badge"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="실시간 시세 표시 (● · 24H/PRE/EXT)"
+                    android:textColor="@color/paper" />
+
+                <CheckBox
                     android:id="@+id/dividers"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"

@@ -7,7 +7,8 @@ import java.util.ArrayList;
 
 /**
  * Pure JSON parser for Yahoo Finance v8 chart responses.
- * Separated from HTTP I/O for fast, deterministic unit testing.
+ * Accurately distinguishes live sessions (REGULAR, PRE, POST, 24H OVERNIGHT ATS)
+ * from CLOSED (last close) quotes across equities, commodities, FX, yields, indices, and crypto.
  */
 public final class QuoteParser {
     private static final int MAX_SPARK_POINTS = 48;
@@ -45,38 +46,70 @@ public final class QuoteParser {
 
             String instrumentType = meta.optString("instrumentType", "");
             boolean extendedSupported = isExtendedHoursAsset(instrumentType);
+            boolean isCrypto = "CRYPTOCURRENCY".equalsIgnoreCase(instrumentType);
+            double fullDay = finiteDouble(meta, "fulldayPrice", 0);
+            boolean fullMoved = fullDay > 0
+                    && Math.abs(fullDay - regular) > Math.max(0.01, regular * 0.00005);
 
-            String session = "REGULAR";
-            if (extendedSupported) {
-                if (in(nowEpochSec, preP)) session = "PRE";
-                else if (in(nowEpochSec, regularP)) session = "REGULAR";
-                else if (in(nowEpochSec, postP)) session = "POST";
-                else if (post != null) session = "POST";
-                else if (pre != null && regularP != null && nowEpochSec < regularP[0]) session = "PRE";
+            long nowMs = nowEpochSec * 1000L;
+            String session;
+            boolean live;
+
+            if (isCrypto) {
+                session = "REGULAR";
+                live = true;
+            } else if (extendedSupported) {
+                if (in(nowEpochSec, regularP)) {
+                    session = "REGULAR";
+                    live = true;
+                } else if (in(nowEpochSec, preP)) {
+                    session = "PRE";
+                    live = true;
+                } else if (in(nowEpochSec, postP)) {
+                    session = "POST";
+                    live = true;
+                } else if (SessionClock.isOvernightUsEquityWindow(nowMs) && fullMoved) {
+                    // Active 24H overnight ATS (e.g. Blue Ocean / daytime Korea trading)
+                    session = "OVERNIGHT";
+                    live = true;
+                } else {
+                    session = "CLOSED";
+                    live = false;
+                }
+            } else {
+                // Futures, FX, Indices, Yields: live when inside Yahoo's current regular trading window.
+                if (in(nowEpochSec, regularP)) {
+                    session = "REGULAR";
+                    live = true;
+                } else {
+                    session = "CLOSED";
+                    live = false;
+                }
             }
 
             double price = regular;
-            double fullDay = finiteDouble(meta, "fulldayPrice", 0);
-            if (extendedSupported && ("PRE".equals(session) || "POST".equals(session))) {
-                double extended = "PRE".equals(session)
-                        ? (pre != null ? pre : 0)
-                        : (post != null ? post : 0);
-                boolean fullMoved = fullDay > 0
-                        && Math.abs(fullDay - regular) > Math.max(0.01, regular * 0.00005);
-                if (fullMoved) price = fullDay;
-                else if (extended > 0) price = extended;
-                else if (fullDay > 0) price = fullDay;
+            if (extendedSupported) {
+                if ("OVERNIGHT".equals(session)) {
+                    price = fullDay;
+                } else if ("PRE".equals(session) || "POST".equals(session)) {
+                    double extended = "PRE".equals(session)
+                            ? (pre != null ? pre : 0)
+                            : (post != null ? post : 0);
+                    if (fullMoved) price = fullDay;
+                    else if (extended > 0) price = extended;
+                    else if (fullDay > 0) price = fullDay;
+                }
             }
             if (!Double.isFinite(price) || price <= 0) return null;
 
-            // chartPreviousClose during pre-market is the close from two sessions ago
-            // (the 1d window still contains the previous cash session). Brokers mark
-            // the move against the last regular close, which is still regularMarketPrice
-            // until the cash open. After the close, rebuild that prior close from the
-            // official regular-session percent.
-            double baseline = "PRE".equals(session) ? regular : priorClose(meta, regular);
+            // During pre-market and 24H overnight ATS, brokers mark the move against the
+            // most recent regular cash close (regularMarketPrice). During regular/post/closed,
+            // compare against the prior trading day's close.
+            double baseline = ("PRE".equals(session) || "OVERNIGHT".equals(session))
+                    ? regular
+                    : priorClose(meta, regular);
             double pct = baseline <= 0 ? 0 : (price - baseline) / baseline * 100.0;
-            if ("REGULAR".equals(session) && meta.has("regularMarketChangePercent")) {
+            if (("REGULAR".equals(session) || "CLOSED".equals(session)) && meta.has("regularMarketChangePercent")) {
                 double apiPct = finiteDouble(meta, "regularMarketChangePercent", Double.NaN);
                 if (Double.isFinite(apiPct)) {
                     pct = apiPct;
@@ -97,12 +130,14 @@ public final class QuoteParser {
                     price,
                     pct,
                     downsample(close),
+                    "1d",
                     session,
+                    live,
                     finiteDouble(meta, "fiftyTwoWeekHigh", 0),
                     finiteDouble(meta, "fiftyTwoWeekLow", 0),
                     meta.optString("currency", ""),
                     instrumentType,
-                    nowEpochSec * 1000L
+                    nowMs
             );
         } catch (Exception ignored) {
             return null;

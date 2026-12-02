@@ -186,6 +186,7 @@ public class ConfigActivity extends AppCompatActivity {
 
         ((CheckBox) findViewById(R.id.header)).setChecked(prefs.showHeader);
         ((CheckBox) findViewById(R.id.logos)).setChecked(prefs.showLogos);
+        ((CheckBox) findViewById(R.id.live_badge)).setChecked(prefs.showLiveBadge);
         ((CheckBox) findViewById(R.id.text_halo)).setChecked(prefs.textHalo);
         ((CheckBox) findViewById(R.id.hide_move)).setChecked(prefs.hideMoveWhenClosed);
         ((CheckBox) findViewById(R.id.session_clock)).setChecked(prefs.showSessionClock);
@@ -502,7 +503,7 @@ public class ConfigActivity extends AppCompatActivity {
     private void bindPreviewListeners() {
         View.OnClickListener click = v -> refreshPreview();
         int[] boxes = {
-                R.id.text_halo, R.id.glass_on, R.id.header, R.id.logos,
+                R.id.text_halo, R.id.glass_on, R.id.header, R.id.logos, R.id.live_badge,
                 R.id.hide_move, R.id.session_clock, R.id.border, R.id.sparklines, R.id.dividers
         };
         for (int id : boxes) ((CheckBox) findViewById(id)).setOnClickListener(click);
@@ -699,6 +700,7 @@ public class ConfigActivity extends AppCompatActivity {
         next.marqueeSpeed = 0.1f + ((SeekBar) findViewById(R.id.marquee_speed)).getProgress() / 100f;
         next.showHeader = ((CheckBox) findViewById(R.id.header)).isChecked();
         next.showLogos = ((CheckBox) findViewById(R.id.logos)).isChecked();
+        next.showLiveBadge = ((CheckBox) findViewById(R.id.live_badge)).isChecked();
         next.textHalo = ((CheckBox) findViewById(R.id.text_halo)).isChecked();
         next.hideMoveWhenClosed = ((CheckBox) findViewById(R.id.hide_move)).isChecked();
         next.showSessionClock = ((CheckBox) findViewById(R.id.session_clock)).isChecked();

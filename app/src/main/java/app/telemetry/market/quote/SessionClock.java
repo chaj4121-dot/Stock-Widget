@@ -70,6 +70,11 @@ public final class SessionClock {
         return new Badge("24H OPEN", remain(Duration.between(now, nextOpen(now))));
     }
 
+    public static boolean isOvernightUsEquityWindow(long epochMs) {
+        Badge b = badge(epochMs);
+        return b != null && b.tag != null && b.tag.startsWith("24H");
+    }
+
     public static boolean isClosedUsCashAndExtended() {
         return isClosedUsCashAndExtended(System.currentTimeMillis());
     }

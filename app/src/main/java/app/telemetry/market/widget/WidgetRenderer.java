@@ -188,10 +188,11 @@ public final class WidgetRenderer {
                     Paint mc = RenderStyle.textPaint(upv ? upC : downC, pctPxW, "medium", dark);
                     String pTxt = formatPrice(symbol, q, prefs.decimals);
                     float gapw = 8f * dp;
+                    float liveW = liveMarkerWidth(mt, q, prefs.showLiveBadge, dp);
                     boolean showInlineSpark = prefs.showSparklines && q != null && q.spark != null && q.spark.length > 1;
                     float inlineSparkW = showInlineSpark ? Math.max(28f * dp, prcPx * 1.9f) : 0f;
                     float need = (logoSz > 0 && logoBmp != null ? logoSz + gapw : 0)
-                            + mt.measureText(label) + gapw + mp.measureText(pTxt)
+                            + mt.measureText(label) + liveW + gapw + mp.measureText(pTxt)
                             + (showMove ? gapw + moveWidth(mc, upv, q.changePct, prefs.decimals) : 0)
                             + (showInlineSpark ? gapw + inlineSparkW : 0);
                     float f = need > colW2 * 0.92f ? (colW2 * 0.92f) / need : 1f;
@@ -352,14 +353,16 @@ public final class WidgetRenderer {
         Paint ch = RenderStyle.textPaint(tone, pctPx, "medium", dark);
 
         float logoW = (logo != null && !logo.isRecycled() && prefs.showLogos) ? Math.round(logoSize) : 0;
-        float row1 = (logoW > 0 ? logoW + gap : 0) + t.measureText(label);
+        float liveW = liveMarkerWidth(t, q, prefs.showLiveBadge, dp);
+        float row1 = (logoW > 0 ? logoW + gap : 0) + t.measureText(label) + liveW;
         if (row1 > w && row1 > 1f) {
             float s1 = Math.max(0.60f, w / row1);
             symbolPx *= s1;
             logoSize *= s1;
             logoW = logoW > 0 ? Math.round(logoSize) : 0;
             t.setTextSize(symbolPx);
-            row1 = (logoW > 0 ? logoW + gap : 0) + t.measureText(label);
+            liveW = liveMarkerWidth(t, q, prefs.showLiveBadge, dp);
+            row1 = (logoW > 0 ? logoW + gap : 0) + t.measureText(label) + liveW;
         }
 
         float row2 = price.measureText(priceTxt);
@@ -392,6 +395,9 @@ public final class WidgetRenderer {
         }
         float baseline = y + Math.max(logoSize, symbolPx) * 0.76f;
         TextInk.draw(c, label, textX, baseline, t);
+        if (liveW > 0f) {
+            drawLiveMarker(c, textX + t.measureText(label), baseline, t, q, prefs.showLiveBadge, dark, prefs.textHalo, dp);
+        }
 
         float cursor = y + Math.max(logoSize, symbolPx) + 3f * dp;
         if (spark && q != null && q.spark != null && q.spark.length > 1) {
@@ -417,8 +423,9 @@ public final class WidgetRenderer {
         String priceTxt = formatPrice(symbol, q, prefs.decimals);
         float gap = 8f * dp;
         float logoW = (logo != null && !logo.isRecycled() && prefs.showLogos) ? logoSize : 0;
+        float liveW = liveMarkerWidth(t, q, prefs.showLiveBadge, dp);
         boolean hasSpark = sparkW > 0f && q != null && q.spark != null && q.spark.length > 1;
-        float block = logoW + (logoW > 0 ? gap : 0) + t.measureText(label) + gap
+        float block = logoW + (logoW > 0 ? gap : 0) + t.measureText(label) + liveW + gap
                 + price.measureText(priceTxt)
                 + (showMove ? gap + moveWidth(ch, up, q.changePct, prefs.decimals) : 0)
                 + (hasSpark ? gap + sparkW : 0);
@@ -431,7 +438,12 @@ public final class WidgetRenderer {
             cx += logoSize + gap;
         }
         TextInk.draw(c, label, cx, yBase, t);
-        cx += t.measureText(label) + gap;
+        cx += t.measureText(label);
+        if (liveW > 0f) {
+            drawLiveMarker(c, cx, yBase, t, q, prefs.showLiveBadge, dark, prefs.textHalo, dp);
+            cx += liveW;
+        }
+        cx += gap;
         TextInk.draw(c, priceTxt, cx, yBase, price);
         cx += price.measureText(priceTxt);
         if (showMove) {
@@ -474,7 +486,8 @@ public final class WidgetRenderer {
             boolean hasSpark = wantSpark && q != null && q.spark != null && q.spark.length > 1;
             boolean up = q != null && q.changePct >= 0;
             String priceTxt = formatPrice(symbol, q, prefs.decimals);
-            float w = sym.measureText(label) + 7f * dp + prc.measureText(priceTxt) + segPad;
+            float liveW = liveMarkerWidth(sym, q, prefs.showLiveBadge, dp);
+            float w = sym.measureText(label) + liveW + 7f * dp + prc.measureText(priceTxt) + segPad;
             if (showMove) {
                 w += 7f * dp + moveWidth(up ? chUp : chDown, up, q.changePct, prefs.decimals);
             }
@@ -509,7 +522,13 @@ public final class WidgetRenderer {
                     cx += logoS + logoPad;
                 }
                 TextInk.draw(c, label, cx, baseline, sym);
-                cx += sym.measureText(label) + 7f * dp;
+                cx += sym.measureText(label);
+                float liveW = liveMarkerWidth(sym, q, prefs.showLiveBadge, dp);
+                if (liveW > 0f) {
+                    drawLiveMarker(c, cx, baseline, sym, q, prefs.showLiveBadge, dark, prefs.textHalo, dp);
+                    cx += liveW;
+                }
+                cx += 7f * dp;
                 TextInk.draw(c, priceTxt, cx, baseline, prc);
                 cx += prc.measureText(priceTxt);
                 if (showMove) {
@@ -632,5 +651,63 @@ public final class WidgetRenderer {
         Paint mini = new Paint(paint);
         mini.setTextSize(paint.getTextSize() * 0.58f);
         return mini;
+    }
+
+    static int liveColor(Quote q, boolean dark) {
+        if (q == null || !q.live) return Color.TRANSPARENT;
+        if ("OVERNIGHT".equals(q.session)) return dark ? Color.rgb(109, 40, 217) : Color.rgb(196, 168, 255);
+        if ("PRE".equals(q.session)) return dark ? Color.rgb(180, 108, 12) : Color.rgb(255, 196, 78);
+        if ("POST".equals(q.session)) return dark ? Color.rgb(184, 48, 62) : Color.rgb(255, 146, 158);
+        return dark ? Color.rgb(10, 128, 96) : Color.rgb(52, 211, 153);
+    }
+
+    static float liveMarkerWidth(Paint symPaint, Quote q, boolean enabled, float dp) {
+        if (!enabled || q == null || !q.isValid() || !q.live) return 0f;
+        float symSize = symPaint.getTextSize();
+        float r = Math.max(2.2f * dp, symSize * 0.145f);
+        float w = 3.5f * dp + r * 2f;
+        String tag = q.liveTag();
+        if (!tag.isEmpty()) {
+            Paint tp = liveTagPaint(symPaint, Color.WHITE);
+            w += 2.2f * dp + tp.measureText(tag);
+        }
+        return w;
+    }
+
+    static void drawLiveMarker(
+            Canvas c, float x, float baseline, Paint symPaint, Quote q,
+            boolean enabled, boolean dark, boolean halo, float dp) {
+        if (!enabled || q == null || !q.isValid() || !q.live) return;
+        int color = liveColor(q, dark);
+        float symSize = symPaint.getTextSize();
+        float r = Math.max(2.2f * dp, symSize * 0.145f);
+        float cx = x + 3.5f * dp + r;
+        float cy = baseline - symSize * 0.42f;
+
+        if (halo) {
+            Paint outline = new Paint(Paint.ANTI_ALIAS_FLAG);
+            outline.setColor(dark ? Color.argb(170, 255, 255, 255) : Color.argb(185, 0, 0, 0));
+            c.drawCircle(cx, cy, r + Math.max(1f, dp * 0.55f), outline);
+        }
+        Paint dot = new Paint(Paint.ANTI_ALIAS_FLAG);
+        dot.setColor(color);
+        c.drawCircle(cx, cy, r, dot);
+
+        String tag = q.liveTag();
+        if (!tag.isEmpty()) {
+            Paint tp = liveTagPaint(symPaint, color);
+            float tx = cx + r + 2.2f * dp;
+            float tagBase = baseline - symSize * 0.22f;
+            TextInk.draw(c, tag, tx, tagBase, tp);
+        }
+    }
+
+    private static Paint liveTagPaint(Paint symPaint, int color) {
+        Paint tp = new Paint(symPaint);
+        tp.setColor(color);
+        tp.setTextSize(symPaint.getTextSize() * 0.54f);
+        tp.setTypeface(RenderStyle.typeface("bold"));
+        tp.setLetterSpacing(0.03f);
+        return tp;
     }
 }

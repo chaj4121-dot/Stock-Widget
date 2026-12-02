@@ -144,6 +144,8 @@ public final class QuoteCache {
                     String sym = canonicalSymbol(o.optString("symbol"));
                     if (sym.isEmpty()) continue;
                     String range = QuoteFetcher.normalizeRange(o.optString("sparkRange", "1d"));
+                    String session = o.optString("session", "CLOSED");
+                    boolean live = o.optBoolean("live", !"CLOSED".equalsIgnoreCase(session));
                     Quote q = new Quote(
                             sym,
                             o.optString("name", sym),
@@ -151,7 +153,8 @@ public final class QuoteCache {
                             o.optDouble("changePct", 0),
                             s,
                             range,
-                            o.optString("session", "REGULAR"),
+                            session,
+                            live,
                             o.optDouble("weekHigh", 0),
                             o.optDouble("weekLow", 0),
                             o.optString("currency", ""),
@@ -179,6 +182,7 @@ public final class QuoteCache {
                 o.put("changePct", q.changePct);
                 o.put("sparkRange", q.sparkRange);
                 o.put("session", q.session);
+                o.put("live", q.live);
                 JSONArray spark = new JSONArray();
                 if (q.spark != null) {
                     for (float v : q.spark) spark.put(v);

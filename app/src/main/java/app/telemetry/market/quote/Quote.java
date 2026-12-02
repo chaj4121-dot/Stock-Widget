@@ -8,6 +8,7 @@ public final class Quote {
     public final float[] spark;
     public final String sparkRange;
     public final String session;
+    public final boolean live;
     public final double weekHigh;
     public final double weekLow;
     public final String currency;
@@ -15,31 +16,36 @@ public final class Quote {
     public final long updatedAtMs;
 
     public Quote(String symbol, String name, double price, double changePct, float[] spark, String session) {
-        this(symbol, name, price, changePct, spark, "1d", session, 0, 0, "", "", System.currentTimeMillis());
+        this(symbol, name, price, changePct, spark, "1d", session,
+                !"CLOSED".equalsIgnoreCase(session), 0, 0, "", "", System.currentTimeMillis());
     }
 
     public Quote(
             String symbol, String name, double price, double changePct, float[] spark, String session,
             double weekHigh, double weekLow) {
-        this(symbol, name, price, changePct, spark, "1d", session, weekHigh, weekLow, "", "", System.currentTimeMillis());
+        this(symbol, name, price, changePct, spark, "1d", session,
+                !"CLOSED".equalsIgnoreCase(session), weekHigh, weekLow, "", "", System.currentTimeMillis());
     }
 
     public Quote(
             String symbol, String name, double price, double changePct, float[] spark, String session,
             double weekHigh, double weekLow, String currency, String instrumentType, long updatedAtMs) {
-        this(symbol, name, price, changePct, spark, "1d", session, weekHigh, weekLow, currency, instrumentType, updatedAtMs);
+        this(symbol, name, price, changePct, spark, "1d", session,
+                !"CLOSED".equalsIgnoreCase(session), weekHigh, weekLow, currency, instrumentType, updatedAtMs);
     }
 
     public Quote(
             String symbol, String name, double price, double changePct, float[] spark, String sparkRange,
-            String session, double weekHigh, double weekLow, String currency, String instrumentType, long updatedAtMs) {
+            String session, boolean live, double weekHigh, double weekLow,
+            String currency, String instrumentType, long updatedAtMs) {
         this.symbol = symbol == null ? "" : symbol;
         this.name = name == null ? this.symbol : name;
         this.price = Double.isFinite(price) ? price : 0.0;
         this.changePct = Double.isFinite(changePct) ? changePct : 0.0;
         this.spark = spark == null ? new float[0] : spark;
         this.sparkRange = (sparkRange == null || sparkRange.isEmpty()) ? "1d" : sparkRange;
-        this.session = session == null ? "REGULAR" : session;
+        this.session = session == null ? "CLOSED" : session;
+        this.live = live;
         this.weekHigh = Double.isFinite(weekHigh) ? weekHigh : 0.0;
         this.weekLow = Double.isFinite(weekLow) ? weekLow : 0.0;
         this.currency = currency == null ? "" : currency;
@@ -51,11 +57,23 @@ public final class Quote {
         if (newSpark == null || newSpark.length < 2) return this;
         return new Quote(
                 symbol, name, price, changePct, newSpark, range,
-                session, weekHigh, weekLow, currency, instrumentType, updatedAtMs);
+                session, live, weekHigh, weekLow, currency, instrumentType, updatedAtMs);
     }
 
     public boolean isValid() {
         return Double.isFinite(price) && price > 0.0;
+    }
+
+    /**
+     * Compact micro-tag for non-regular live sessions (24H ATS, PRE, EXT).
+     * Regular live sessions return "" (rendered as a clean green dot only).
+     */
+    public String liveTag() {
+        if (!live) return "";
+        if ("OVERNIGHT".equals(session)) return "24H";
+        if ("PRE".equals(session)) return "PRE";
+        if ("POST".equals(session)) return "EXT";
+        return "";
     }
 
     /**

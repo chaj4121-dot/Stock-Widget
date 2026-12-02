@@ -222,12 +222,49 @@ public class MainActivity extends AppCompatActivity {
             left.setOrientation(LinearLayout.VERTICAL);
             LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
 
+            LinearLayout titleRow = new LinearLayout(this);
+            titleRow.setOrientation(LinearLayout.HORIZONTAL);
+            titleRow.setGravity(Gravity.CENTER_VERTICAL);
+
             TextView labelTv = new TextView(this);
             labelTv.setText(inst.displayLabel);
             labelTv.setTextColor(getColor(R.color.paper));
             labelTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
             labelTv.setTypeface(null, android.graphics.Typeface.BOLD);
-            left.addView(labelTv);
+            titleRow.addView(labelTv);
+
+            if (q != null && q.isValid()) {
+                TextView liveTv = new TextView(this);
+                String tag;
+                int tagColor;
+                if (q.live) {
+                    if ("OVERNIGHT".equals(q.session)) {
+                        tag = "● 24H";
+                        tagColor = Color.rgb(196, 168, 255);
+                    } else if ("PRE".equals(q.session)) {
+                        tag = "● PRE";
+                        tagColor = Color.rgb(255, 196, 78);
+                    } else if ("POST".equals(q.session)) {
+                        tag = "● EXT";
+                        tagColor = Color.rgb(255, 146, 158);
+                    } else {
+                        tag = "● LIVE";
+                        tagColor = Color.rgb(52, 211, 153);
+                    }
+                } else {
+                    tag = "마감";
+                    tagColor = getColor(R.color.steel);
+                }
+                liveTv.setText(tag);
+                liveTv.setTextColor(tagColor);
+                liveTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+                liveTv.setTypeface(null, android.graphics.Typeface.BOLD);
+                LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                tlp.leftMargin = Math.round(6 * dp);
+                titleRow.addView(liveTv, tlp);
+            }
+            left.addView(titleRow);
 
             String sub = InstrumentCatalog.friendlyName(symbol);
             if (sub.equalsIgnoreCase(inst.displayLabel) && q != null && q.name != null && !q.name.isEmpty()) {

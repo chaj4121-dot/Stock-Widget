@@ -49,6 +49,7 @@ public final class WidgetPrefs {
     public boolean showSlogan = false;
     public boolean showBorder = false;
     public boolean showLogos = true;
+    public boolean showLiveBadge = true;
     public boolean showHeader = false;
     public boolean glassOn = true;
     public String glassStyle = "frost";
@@ -220,6 +221,7 @@ public final class WidgetPrefs {
             p.showSlogan = o.optBoolean("showSlogan", false);
             p.showBorder = o.optBoolean("showBorder", false);
             p.showLogos = o.optBoolean("showLogos", true);
+            p.showLiveBadge = o.optBoolean("showLiveBadge", true);
             p.showHeader = o.optBoolean("showHeader", false);
             p.glassOn = o.optBoolean("glassOn", true);
             p.glassStyle = o.optString("glassStyle", "frost");
@@ -281,6 +283,7 @@ public final class WidgetPrefs {
             o.put("showSlogan", showSlogan);
             o.put("showBorder", showBorder);
             o.put("showLogos", showLogos);
+            o.put("showLiveBadge", showLiveBadge);
             o.put("showHeader", showHeader);
             o.put("glassOn", glassOn);
             o.put("glassStyle", glassStyle);

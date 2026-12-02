@@ -279,6 +279,7 @@ public final class QuoteFetcher {
     public static boolean isMoveVisible(Quote q, String symbol, boolean hideMoveWhenClosed) {
         if (q == null || !q.isValid()) return false;
         if (!hideMoveWhenClosed) return true;
+        if (q.live) return true;
         Instrument.AssetClass ac = InstrumentCatalog.of(symbol).assetClass;
         return !SessionClock.isClosedFor(ac, System.currentTimeMillis());
     }
