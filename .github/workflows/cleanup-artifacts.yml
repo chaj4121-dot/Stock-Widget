@@ -1,0 +1,28 @@
+name: Cleanup old artifacts
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+    paths:
+      - '.github/workflows/cleanup-artifacts.yml'
+permissions:
+  actions: write
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Delete old APK artifacts
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const all = await github.paginate(github.rest.actions.listArtifactsForRepo, { owner: context.repo.owner, repo: context.repo.repo, per_page: 100 });
+            const live = all.filter(a => !a.expired);
+            const releases = live.filter(a => a.name === 'Stock-Widget-release-apk').sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+            const targets = [...releases.slice(1), ...live.filter(a => a.name === 'Stock-Widget-debug-apk')];
+            let freed = 0;
+            for (const a of targets) {
+              await github.rest.actions.deleteArtifact({ owner: context.repo.owner, repo: context.repo.repo, artifact_id: a.id });
+              freed += a.size_in_bytes;
+              core.info(`deleted ${a.name} ${a.id} ${a.created_at} ${a.size_in_bytes} bytes`);
+            }
+            core.info(`deleted ${targets.length} artifacts, freed ${freed} bytes, kept newest release artifact`);
