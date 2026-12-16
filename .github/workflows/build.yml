@@ -10,6 +10,8 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -39,3 +41,21 @@ jobs:
           name: Stock-Widget-release-apk
           path: app/build/outputs/apk/release/*.apk
           retention-days: 7
+
+      # 최신 APK는 만료되지 않도록 Releases에 발행하고 최신 3개 릴리스만 유지
+      - name: Publish APK to Releases
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="build-${{ github.run_number }}"
+          gh release create "$TAG" app/build/outputs/apk/release/*.apk \
+            --title "Stock-Widget build ${{ github.run_number }}" \
+            --notes "Automated build from ${{ github.sha }}" \
+            --target "${{ github.sha }}"
+          # Keep only the newest 3 build-* releases
+          gh release list --limit 100 --json tagName,createdAt \
+            --jq '[.[] | select(.tagName | startswith("build-"))] | sort_by(.createdAt) | reverse | .[3:][] | .tagName' |
+          while read -r old; do
+            [ -n "$old" ] && gh release delete "$old" --yes --cleanup-tag
+          done
